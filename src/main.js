@@ -7,6 +7,7 @@ import { forestUniforms } from './art/forestMaterial.js';
 import { createForestTerrain } from './world/forestTerrain.js';
 import { createFallenTrees } from './world/fallenTrees.js';
 import { createLogFerns } from './world/logFerns.js';
+import { createLogFungiAndVines } from './world/logFungiAndVines.js';
 import { createForestSkyDome, createForestCanopyAndFlora } from './world/forestCanopy.js';
 import { createTyndallBeams } from './atmosphere/tyndallBeams.js';
 import { createForestSpores } from './atmosphere/forestSpores.js';
@@ -125,6 +126,9 @@ worldScene.add(fallenTrees.group);
 
 const logFerns = createLogFerns(textures, fallenTrees);
 worldScene.add(logFerns);
+
+const logFungiAndVines = createLogFungiAndVines(textures, fallenTrees);
+worldScene.add(logFungiAndVines);
 
 const canopyAndFlora = createForestCanopyAndFlora(textures);
 worldScene.add(canopyAndFlora);

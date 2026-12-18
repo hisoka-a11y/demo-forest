@@ -857,6 +857,155 @@ function generateRibbonFernTexture() {
   return toPixelTexture(canvas, { clamp: true });
 }
 
+/**
+ * Sculpted concentric-ring woody bracket fungus top & creamy pore-rim texture (48x48 pixel art)
+ * Note: bottom 4px strip (v -> 0) holds pure warm pale cream-ivory for the underside spore-pore face!
+ */
+function generateBracketFungusTexture() {
+  const w = 48;
+  const h = 48;
+  const { canvas, ctx } = makePixelCanvas(w, h);
+  const rng = createRng(6341);
+
+  // Fill entire canvas with warm creamy pore-surface base (so underside UVs sample pure cream-ivory)
+  ctx.fillStyle = '#efe2ba';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle tiny pore stipple along bottom strip (y = 40..47, i.e. UV y near 0..0.16)
+  for (let y = 40; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = noise2D(x * 0.9, y * 0.9);
+      ctx.fillStyle = p > 0.62 ? '#f7eed0' : p > 0.3 ? '#e8d8ab' : '#d4c18f';
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+
+  // Top concentric growth rings mapped across y = 0..38 (UV y = 0.2..1.0):
+  // vRing = 0 at root attachment (y = 38), vRing = 1 at outer growing fan rim (y = 2)
+  const pal = [
+    '#2a160c', // deep roasted espresso root core
+    '#432414', // dark mahogany band
+    '#5e341c', // chestnut ring
+    '#7c4825', // warm cinnamon ring
+    '#9e6132', // amber-ochre band
+    '#c48847', // sunlit golden-ochre ring
+    '#e4bf7c', // pale buff transition
+    '#f6ebca'  // fresh luminous cream-white growth edge!
+  ];
+
+  for (let y = 0; y <= 38; y++) {
+    const r = 1.0 - y / 38.0; // 0 at root base -> 1 at outer fan rim
+    for (let x = 0; x < w; x++) {
+      const u = x / (w - 1);
+      // Concentric wavy growth bands + delicate radial fibrous wood-fungus streaks
+      const radialFibers = (noise2D(u * 26.0, r * 4.5) - 0.5) * 0.14;
+      const ringWave = Math.sin(r * Math.PI * 7.5 + (noise2D(u * 6.0, r * 3.0) - 0.5) * 0.8) * 0.15;
+      const dither = ((x & 1) ^ (y & 1)) ? 0.025 : -0.025;
+
+      let tone;
+      if (r > 0.87) {
+        // Signature fresh creamy-ivory growing outer margin!
+        tone = 0.88 + (r - 0.87) * 0.95 + radialFibers * 0.4;
+      } else {
+        tone = r * 0.82 + ringWave + radialFibers + dither + (rng() - 0.5) * 0.04;
+      }
+
+      const idx = Math.max(0, Math.min(pal.length - 1, Math.floor(tone * pal.length)));
+      ctx.fillStyle = pal[idx];
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+
+  return toPixelTexture(canvas, { clamp: true });
+}
+
+/**
+ * Delicate pixel-art trailing heart-shaped vine leaf (32x36, anchored at top petiole, alpha-cutout)
+ */
+function generateVineHeartLeafTexture() {
+  const w = 32;
+  const h = 36;
+  const { canvas, ctx } = makePixelCanvas(w, h);
+
+  const pal = ['#19361d', '#285226', '#3e772e', '#5d9b37', '#87c144', '#b9e35d'];
+  const px = (x, y, c) => {
+    const ix = Math.round(x);
+    const iy = Math.round(y);
+    if (ix < 0 || ix >= w || iy < 0 || iy >= h) return;
+    ctx.fillStyle = c;
+    ctx.fillRect(ix, iy, 1, 1);
+  };
+
+  // Tiny slender petiole stem at top (y = 0..7)
+  for (let y = 0; y <= 7; y++) {
+    px(15, y, '#294822');
+    px(16, y, '#3e692c');
+  }
+
+  // Heart / cordate leaf hanging downward from y=5 to pointed drip-tip at y=33
+  for (let y = 5; y <= 33; y++) {
+    const t = (y - 5) / 28; // 0 top lobes -> 1 pointed tip
+    // Classic heart-leaf envelope: wide twin lobes near top, gracefully tapering to drip-tip
+    const env = Math.sin(Math.pow(t, 0.55) * Math.PI) * 12.2 * (1.0 - t * 0.15);
+    const hw = Math.round(env);
+    // Heart notch right at top center (y = 5..8)
+    const notchW = y <= 8 ? Math.max(0, 3 - (y - 5)) : -1;
+
+    for (let dx = -hw; dx <= hw; dx++) {
+      if (Math.abs(dx) <= notchW) continue;
+      const x = 16 + dx;
+      const nx = hw > 0 ? dx / hw : 0;
+      const vein = Math.abs(dx) <= 0 && t < 0.82 ? 0.14 : Math.sin((t * 9.0 - Math.abs(nx) * 3.2) * Math.PI) * 0.05;
+      const shade =
+        0.25 +
+        t * 0.34 +
+        (dx < 0 ? 0.18 : -0.1) +
+        (1.0 - Math.abs(nx)) * 0.18 +
+        vein +
+        (((x & 1) ^ (y & 1)) ? 0.03 : -0.03);
+      const idx = Math.max(0, Math.min(pal.length - 1, Math.floor(shade * pal.length)));
+      px(x, y, pal[idx]);
+    }
+  }
+
+  return toPixelTexture(canvas, { clamp: true });
+}
+
+/**
+ * Twisted aged woody-olive liana vine bark texture (64x64 tileable)
+ */
+function generateLianaBarkTexture() {
+  const w = 64;
+  const h = 64;
+  const { canvas, ctx } = makePixelCanvas(w, h);
+  const img = ctx.createImageData(w, h);
+  const data = img.data;
+
+  const woodPal = createPaletteMapper(['#1b140e', '#2b2016', '#3f2e1e', '#564029', '#6e5435']);
+  const olivePal = createPaletteMapper(['#1e331c', '#2e4c24', '#446b2c']);
+
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const twisted = (u * 3.0 + v * 1.0) * Math.PI * 2;
+      const grain = ridged2D(Math.cos(twisted) * 2.2 + 2.1, Math.sin(twisted) * 2.2 + u * 6.0, 2);
+      const mossBit = fbm2D(Math.cos(u * Math.PI * 2) * 1.8 + 5.0, Math.sin(v * Math.PI * 2) * 1.8 + 2.0, 3);
+      const bayer = ((x & 1) * 2 + (y & 1)) * 0.03 - 0.04;
+      const val = grain * 0.78 + noise2D(x * 0.4, y * 0.4) * 0.22 + bayer;
+      const rgb = mossBit > 0.62 ? olivePal((mossBit - 0.62) * 2.8) : woodPal(val);
+
+      const i = (y * w + x) * 4;
+      data[i] = rgb[0];
+      data[i + 1] = rgb[1];
+      data[i + 2] = rgb[2];
+      data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return toPixelTexture(canvas, { repeatX: 6, repeatY: 1 });
+}
+
 export function createForestTextures() {
   return {
     bark: generateBarkTexture(),
@@ -870,6 +1019,9 @@ export function createForestTextures() {
     fernFiddlehead: generateFiddleheadTexture(),
     fernNest: generateNestFernTexture(),
     fernRibbon: generateRibbonFernTexture(),
+    bracketFungus: generateBracketFungusTexture(),
+    vineHeartLeaf: generateVineHeartLeafTexture(),
+    lianaBark: generateLianaBarkTexture(),
     leafGreen: generateBroadLeafTexture('green'),
     leafSunlit: generateBroadLeafTexture('sunlit'),
     leafCyan: generateBroadLeafTexture('cyan'),

@@ -33,7 +33,7 @@ export function createPixelForestMaterial({
   vertexColors = false,
   windStrength = 0.0,
   windSpeed = 1.15,
-  windAxis = 'up', // 'up' (ferns/sprouts anchored at y=0) or 'down' (hanging vines anchored at top)
+  windAxis = 'up', // 'up' (base anchored), 'down' (top anchored), 'catenary' (both ends anchored along uv.x)
   subsurface = 0.0,
   dappleStrength = 0.55,
   celSteps = 4.0,
@@ -77,7 +77,7 @@ export function createPixelForestMaterial({
 
     shader.uniforms.uWindStrength = { value: windStrength };
     shader.uniforms.uWindSpeed = { value: windSpeed };
-    shader.uniforms.uWindDown = { value: windAxis === 'down' ? 1.0 : 0.0 };
+    shader.uniforms.uWindMode = { value: windAxis === 'catenary' ? 2.0 : windAxis === 'down' ? 1.0 : 0.0 };
     shader.uniforms.uSubsurface = { value: subsurface };
     shader.uniforms.uDappleStrength = { value: dappleStrength };
     shader.uniforms.uCelSteps = { value: celSteps };
@@ -94,7 +94,7 @@ export function createPixelForestMaterial({
         uniform float uTime;
         uniform float uWindStrength;
         uniform float uWindSpeed;
-        uniform float uWindDown;
+        uniform float uWindMode;
         ${mossEdgeCutout ? 'attribute float aMossEdge;' : ''}
         varying float vMossEdge;
         varying vec3 vForestWorldPos;
@@ -110,7 +110,15 @@ export function createPixelForestMaterial({
             wBase = instanceMatrix * wBase;
           #endif
           wBase = modelMatrix * wBase;
-          float weight = uWindDown > 0.5 ? clamp(1.0 - uv.y, 0.0, 1.0) : clamp(uv.y, 0.0, 1.0);
+          float weight = 0.0;
+          if (uWindMode > 1.5) {
+            // Pinned cleanly at both ends (uv.x = 0 and 1), sways gracefully across hanging middle!
+            weight = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
+          } else if (uWindMode > 0.5) {
+            weight = clamp(1.0 - uv.y, 0.0, 1.0);
+          } else {
+            weight = clamp(uv.y, 0.0, 1.0);
+          }
           weight = weight * weight;
           float phase = wBase.x * 0.45 + wBase.z * 0.37 + wBase.y * 0.22;
           float gust = sin(uTime * uWindSpeed + phase) + 0.45 * sin(uTime * uWindSpeed * 1.93 + phase * 1.7);
