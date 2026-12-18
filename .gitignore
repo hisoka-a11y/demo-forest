@@ -33,3 +33,7 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+GEMINI.md
+.python-version
+.venv
