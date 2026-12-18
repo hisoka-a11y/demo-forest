@@ -223,6 +223,93 @@ input[type="range"]:focus-visible {
   border-radius: 999px;
 }
 
+.panel-divider {
+  height: 1px;
+  background: rgba(186, 226, 152, 0.14);
+  margin: 2px 0;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: rgba(218, 236, 204, 0.86);
+}
+
+.toggle-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.time-clock {
+  font-size: 11px;
+  color: #d6f594;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(180, 232, 112, 0.12);
+  border: 1px solid rgba(188, 228, 152, 0.2);
+}
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 18px;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.switch-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(188, 228, 152, 0.25);
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(232, 244, 218, 0.85);
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.switch input:checked + .switch-track {
+  background: rgba(180, 232, 112, 0.34);
+  border-color: rgba(212, 250, 146, 0.65);
+}
+
+.switch input:checked + .switch-track::after {
+  transform: translateX(16px);
+  background: #e2ff9c;
+}
+
+.switch input:focus-visible + .switch-track {
+  box-shadow: 0 0 0 2px rgba(183, 229, 101, 0.48);
+}
+
+.slider-row.is-dimmed {
+  opacity: 0.52;
+  transition: opacity 0.18s ease;
+}
+
 @media (max-width: 900px) {
   .hud-dock {
     max-width: calc(100vw - 20px);

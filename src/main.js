@@ -17,7 +17,9 @@ import {
   cloneTimeState,
   copyTimeState,
   lerpTimeState,
-  evaluateTimeOfDay
+  evaluateTimeOfDay,
+  getClosestTimeKey,
+  formatHour24
 } from './atmosphere/timeOfDay.js';
 import { PixelDofPipeline } from './render/pixelDofPipeline.js';
 
@@ -150,7 +152,9 @@ const DEFAULT_SETTINGS = {
   beamsPercent: 115,
   bloomPercent: 65,
   windPercent: 100,
-  timeKey: 'noon'
+  timeKey: 'noon',
+  timeFlow: false,
+  timeSpeed: 1.0
 };
 
 // High-res Volumetric Atmosphere Overlay (depth-occluded against the low-res pixel scene!)
@@ -246,8 +250,16 @@ const ctrlBloom = document.getElementById('ctrl-bloom');
 const valBloom = document.getElementById('val-bloom');
 const ctrlWind = document.getElementById('ctrl-wind');
 const valWind = document.getElementById('val-wind');
+const ctrlTimeFlow = document.getElementById('ctrl-timeflow');
+const ctrlTimeSpeed = document.getElementById('ctrl-timespeed');
+const valTimeSpeed = document.getElementById('val-timespeed');
+const valClock = document.getElementById('val-clock');
+const rowTimeSpeed = document.getElementById('row-timespeed');
 
 let windIntensity = DEFAULT_SETTINGS.windPercent / 100;
+let timeFlowEnabled = DEFAULT_SETTINGS.timeFlow;
+let timeFlowSpeed = DEFAULT_SETTINGS.timeSpeed;
+const BASE_HOURS_PER_SEC = 24 / 96; // 1.0x = 96 seconds per full 24h day-night cycle
 
 function applyPixelScale(v) {
   ctrlPixel.value = String(v);
@@ -287,7 +299,31 @@ function applyWind(v) {
 // =========================================================================
 const currentTimeState = cloneTimeState(TIME_PRESETS[DEFAULT_SETTINGS.timeKey]);
 let activeTimeKey = DEFAULT_SETTINGS.timeKey;
+let currentHour = TIME_PRESETS[DEFAULT_SETTINGS.timeKey].hour;
 let timeTransition = null;
+
+function syncTimeButtons(key) {
+  activeTimeKey = key;
+  document.querySelectorAll('.time-presets .time-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.time === key);
+  });
+}
+
+function applyTimeFlow(enabled) {
+  timeFlowEnabled = Boolean(enabled);
+  ctrlTimeFlow.checked = timeFlowEnabled;
+  rowTimeSpeed.classList.toggle('is-dimmed', !timeFlowEnabled);
+  if (timeFlowEnabled) {
+    // Resume smoothly from the exact current simulated hour
+    timeTransition = null;
+  }
+}
+
+function applyTimeSpeed(speed) {
+  timeFlowSpeed = speed;
+  ctrlTimeSpeed.value = String(speed);
+  valTimeSpeed.textContent = `${speed.toFixed(1)}×`;
+}
 
 function applyTimeOfDayState(state, elapsed = 0) {
   // 1. Directional sun/moon light + shared shader sun vector + volumetric Tyndall beam angle
@@ -320,6 +356,7 @@ function applyTimeOfDayState(state, elapsed = 0) {
   forestUniforms.uRimColor.value.copy(state.rimColor);
   forestUniforms.uShadowTint.value.copy(state.shadowTint);
   forestUniforms.uStarStrength.value = state.starStrength;
+  forestUniforms.uCelestialPresence.value = state.celestialPresence;
 
   // 4. Tyndall sunbeam / moonbeam color & intensity scaling
   tyndall.uniforms.uTimeScale.value = state.beamScale;
@@ -348,36 +385,44 @@ function applyTimeOfDayState(state, elapsed = 0) {
 function selectTimePreset(key, { instant = false } = {}) {
   const target = TIME_PRESETS[key];
   if (!target) return;
-  activeTimeKey = key;
+  syncTimeButtons(key);
 
   if (instant) {
     timeTransition = null;
     copyTimeState(currentTimeState, target);
+    currentHour = target.hour;
+    valClock.textContent = formatHour24(currentHour);
     applyTimeOfDayState(currentTimeState, clock ? clock.elapsedTime : 0);
   } else {
     timeTransition = {
       from: cloneTimeState(currentTimeState),
       to: target,
+      startHour: currentHour,
+      endHour: target.hour,
       progress: 0,
       duration: 1.35
     };
   }
-
-  document.querySelectorAll('.time-presets .time-btn').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.time === key);
-  });
 }
 
 document.querySelectorAll('.time-presets .time-btn').forEach((btn) => {
   btn.addEventListener('click', () => selectTimePreset(btn.dataset.time));
 });
 
+ctrlTimeFlow.addEventListener('change', () => applyTimeFlow(ctrlTimeFlow.checked));
+ctrlTimeSpeed.addEventListener('input', () => applyTimeSpeed(Number(ctrlTimeSpeed.value)));
+
 // Expose continuous 24h evaluation hook for future real-time clock synchronization or debugging
 window.forestTime = {
   selectPreset: selectTimePreset,
+  setFlow: applyTimeFlow,
+  setSpeed: applyTimeSpeed,
   setHour(hour24) {
     timeTransition = null;
-    evaluateTimeOfDay(hour24, currentTimeState);
+    currentHour = ((hour24 % 24) + 24) % 24;
+    evaluateTimeOfDay(currentHour, currentTimeState);
+    syncTimeButtons(currentTimeState.key);
+    valClock.textContent = formatHour24(currentHour);
     applyTimeOfDayState(currentTimeState, clock.elapsedTime);
   }
 };
@@ -388,6 +433,8 @@ function resetSceneAndParams() {
   applyBeams(DEFAULT_SETTINGS.beamsPercent);
   applyBloom(DEFAULT_SETTINGS.bloomPercent);
   applyWind(DEFAULT_SETTINGS.windPercent);
+  applyTimeFlow(DEFAULT_SETTINGS.timeFlow);
+  applyTimeSpeed(DEFAULT_SETTINGS.timeSpeed);
   selectTimePreset(DEFAULT_SETTINGS.timeKey);
   selectPreset('overview');
 }
@@ -458,13 +505,31 @@ function animate() {
   const dt = Math.min(0.05, clock.getDelta());
   const elapsed = clock.elapsedTime;
 
-  // Smooth time-of-day transitions
+  // Smooth time-of-day transitions or continuous uniform time flow
   if (timeTransition) {
     timeTransition.progress += dt / timeTransition.duration;
     const t = Math.min(1, timeTransition.progress);
     const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     lerpTimeState(currentTimeState, timeTransition.from, timeTransition.to, ease);
-    if (t >= 1) timeTransition = null;
+    // Shortest modular clock path for display readout during manual preset transition
+    let deltaH = timeTransition.endHour - timeTransition.startHour;
+    if (deltaH > 12) deltaH -= 24;
+    else if (deltaH < -12) deltaH += 24;
+    currentHour = (((timeTransition.startHour + deltaH * ease) % 24) + 24) % 24;
+    valClock.textContent = formatHour24(currentHour);
+    if (t >= 1) {
+      currentHour = timeTransition.endHour;
+      valClock.textContent = formatHour24(currentHour);
+      timeTransition = null;
+    }
+  } else if (timeFlowEnabled) {
+    currentHour = (currentHour + dt * BASE_HOURS_PER_SEC * timeFlowSpeed) % 24;
+    evaluateTimeOfDay(currentHour, currentTimeState);
+    valClock.textContent = formatHour24(currentHour);
+    const nearestKey = getClosestTimeKey(currentHour);
+    if (nearestKey !== activeTimeKey) {
+      syncTimeButtons(nearestKey);
+    }
   }
   applyTimeOfDayState(currentTimeState, elapsed);
 

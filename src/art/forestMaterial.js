@@ -17,7 +17,8 @@ export const forestUniforms = {
   uFogFar: { value: 68.0 },
   uRimColor: { value: new THREE.Vector3(1.05, 1.0, 0.6) },
   uShadowTint: { value: new THREE.Vector3(0.025, 0.055, 0.052) },
-  uStarStrength: { value: 0.0 }
+  uStarStrength: { value: 0.0 },
+  uCelestialPresence: { value: 1.0 }
 };
 
 /**
@@ -88,6 +89,7 @@ export function createPixelForestMaterial({
     shader.uniforms.uFogFar = forestUniforms.uFogFar;
     shader.uniforms.uRimColor = forestUniforms.uRimColor;
     shader.uniforms.uShadowTint = forestUniforms.uShadowTint;
+    shader.uniforms.uCelestialPresence = forestUniforms.uCelestialPresence;
 
     shader.uniforms.uWindStrength = { value: windStrength };
     shader.uniforms.uWindSpeed = { value: windSpeed };
@@ -223,6 +225,7 @@ export function createPixelForestMaterial({
         uniform float uFogFar;
         uniform vec3 uRimColor;
         uniform vec3 uShadowTint;
+        uniform float uCelestialPresence;
         uniform float uSubsurface;
         uniform float uDappleStrength;
         uniform float uCelSteps;
@@ -295,7 +298,7 @@ export function createPixelForestMaterial({
         `float rawNL = dot( geometryNormal, directLight.direction );
         float dotNL = saturate( rawNL );
         float dither = (bayer4x4(gl_FragCoord.xy) - 0.5) * (0.65 / max(2.0, uCelSteps));
-        float dapple = mix(1.0, canopyDapple(vForestWorldPos, uTime), uDappleStrength);
+        float dapple = mix(1.0, canopyDapple(vForestWorldPos, uTime), uDappleStrength * uCelestialPresence);
         float litVal = saturate(dotNL * dapple + dither);
         // Painterly quantized pixel-art light bands
         float celNL = floor(litVal * uCelSteps + 0.35) / uCelSteps;
@@ -314,7 +317,7 @@ export function createPixelForestMaterial({
         float rim = pow(1.0 - saturate(dot(facingNormal, viewW)), 2.8);
         float topMask = smoothstep(-0.05, 0.45, facingNormal.y);
         float sunTop = saturate(dot(facingNormal, uSunDir) * 0.65 + 0.35) * topMask;
-        vec3 warmRim = uRimColor * rim * sunTop * uRimStrength;
+        vec3 warmRim = uRimColor * rim * sunTop * uRimStrength * uCelestialPresence;
 
         // Subtle depth lift in deep shadows so dark bark never crushes to flat black
         vec3 shadowTint = uShadowTint * diffuseColor.rgb;

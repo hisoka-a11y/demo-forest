@@ -15,8 +15,10 @@ import * as THREE from 'three';
 function makeState(cfg) {
   return {
     key: cfg.key,
+    celestial: cfg.celestial,
     hour: cfg.hour,
     sunDir: new THREE.Vector3(...cfg.sunDir).normalize(),
+    celestialPresence: cfg.celestialPresence ?? 1.0,
     sunColor: new THREE.Color(cfg.sunColor),
     sunIntensity: cfg.sunIntensity,
     hemiSky: new THREE.Color(cfg.hemiSky),
@@ -58,6 +60,7 @@ export const TIME_PRESETS = {
   // 清晨 (06:30): Low slanting dewy apricot-jade dawn rays + thick misty valley fog + hushed morning breeze
   dawn: makeState({
     key: 'dawn',
+    celestial: 'sun',
     hour: 6.5,
     sunDir: [-0.86, 0.42, -0.26],
     sunColor: '#ffe0be',
@@ -99,6 +102,7 @@ export const TIME_PRESETS = {
   // 正午 (12:30): 100% LOCKED TO GEMINI.md ART BASELINE!
   noon: makeState({
     key: 'noon',
+    celestial: 'sun',
     hour: 12.5,
     sunDir: [-0.68, 0.68, 0.22],
     sunColor: '#fff0c0',
@@ -140,6 +144,7 @@ export const TIME_PRESETS = {
   // 黄昏 (18:00): Dramatic opposite-angle molten amber sunset rays + plum-indigo twilight shadows + brisker evening breeze
   dusk: makeState({
     key: 'dusk',
+    celestial: 'sun',
     hour: 18.0,
     sunDir: [0.82, 0.46, 0.08],
     sunColor: '#ff9b52',
@@ -181,6 +186,7 @@ export const TIME_PRESETS = {
   // 夜晚 (21:15): Crisp silvery-cyan moonrise beams + canopy stars + waking bioluminescent Mycena & fireflies
   night: makeState({
     key: 'night',
+    celestial: 'moon',
     hour: 21.25,
     sunDir: [-0.46, 0.78, -0.38],
     sunColor: '#a6d2ff',
@@ -222,6 +228,7 @@ export const TIME_PRESETS = {
   // 午夜 (00:30): Deep hushed sanctuary — faint zenith moonshine, pixel starfield, glowing Mycena & firefly symphony
   midnight: makeState({
     key: 'midnight',
+    celestial: 'moon',
     hour: 0.5,
     sunDir: [0.24, 0.88, -0.38],
     sunColor: '#78b0ec',
@@ -263,11 +270,73 @@ export const TIME_PRESETS = {
 
 const CHRONO_KEYS = ['midnight', 'dawn', 'noon', 'dusk', 'night'];
 
+// Strict one-way celestial handover hours (Sun sets right -> Blue Hour -> Moon rises left, and vice versa!)
+const SUNRISE_HANDOVER_H = 5.25; // 05:15
+const SUNSET_HANDOVER_H = 19.35; // 19:21
+
+const SUNRISE_DIR = new THREE.Vector3(-0.94, 0.25, -0.34).normalize();
+const SUNSET_DIR = new THREE.Vector3(0.95, 0.22, -0.1).normalize();
+const MOONRISE_DIR = new THREE.Vector3(-0.88, 0.34, -0.34).normalize();
+const MOONSET_DIR = new THREE.Vector3(0.86, 0.32, -0.34).normalize();
+
+const SUN_ARC_STOPS = [
+  { h: SUNRISE_HANDOVER_H, dir: SUNRISE_DIR },
+  { h: TIME_PRESETS.dawn.hour, dir: TIME_PRESETS.dawn.sunDir },
+  { h: TIME_PRESETS.noon.hour, dir: TIME_PRESETS.noon.sunDir },
+  { h: TIME_PRESETS.dusk.hour, dir: TIME_PRESETS.dusk.sunDir },
+  { h: SUNSET_HANDOVER_H, dir: SUNSET_DIR }
+];
+
+const MOON_ARC_STOPS = [
+  { h: SUNSET_HANDOVER_H, dir: MOONRISE_DIR },
+  { h: TIME_PRESETS.night.hour, dir: TIME_PRESETS.night.sunDir },
+  { h: TIME_PRESETS.midnight.hour + 24, dir: TIME_PRESETS.midnight.sunDir },
+  { h: SUNRISE_HANDOVER_H + 24, dir: MOONSET_DIR }
+];
+
+function sampleArcDirection(stops, hVal, outVec) {
+  if (hVal <= stops[0].h) return outVec.copy(stops[0].dir);
+  const last = stops[stops.length - 1];
+  if (hVal >= last.h) return outVec.copy(last.dir);
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
+    if (hVal >= a.h && hVal <= b.h) {
+      const f = (hVal - a.h) / Math.max(0.0001, b.h - a.h);
+      return outVec.lerpVectors(a.dir, b.dir, f).normalize();
+    }
+  }
+  return outVec.copy(last.dir);
+}
+
+/**
+ * Computes strictly monotonic LEFT -> ZENITH -> RIGHT direction & smooth horizon fade-in/out
+ * for whichever celestial body (Sun by day, Moon by night) holds the sky at `hour24`.
+ */
+function sampleCelestialRelay(hour24, outDir) {
+  const h = ((hour24 % 24) + 24) % 24;
+  if (h >= SUNRISE_HANDOVER_H && h < SUNSET_HANDOVER_H) {
+    // Daytime Sun Arc (05:15 -> 19:21): strictly left -> upper-left -> right!
+    sampleArcDirection(SUN_ARC_STOPS, h, outDir);
+    const fadeIn = THREE.MathUtils.smoothstep(h, SUNRISE_HANDOVER_H, 6.15);
+    const fadeOut = 1.0 - THREE.MathUtils.smoothstep(h, 18.25, SUNSET_HANDOVER_H);
+    return { celestial: 'sun', presence: fadeIn * fadeOut };
+  }
+  // Nighttime Moon Arc (19:21 -> 05:15): strictly left -> zenith -> right!
+  const hNight = h < SUNRISE_HANDOVER_H ? h + 24 : h;
+  sampleArcDirection(MOON_ARC_STOPS, hNight, outDir);
+  const fadeIn = THREE.MathUtils.smoothstep(hNight, SUNSET_HANDOVER_H, 20.6);
+  const fadeOut = 1.0 - THREE.MathUtils.smoothstep(hNight, 27.6, SUNRISE_HANDOVER_H + 24);
+  return { celestial: 'moon', presence: fadeIn * fadeOut };
+}
+
 export function cloneTimeState(src) {
   return {
     key: src.key,
+    celestial: src.celestial,
     hour: src.hour,
     sunDir: src.sunDir.clone(),
+    celestialPresence: src.celestialPresence,
     sunColor: src.sunColor.clone(),
     sunIntensity: src.sunIntensity,
     hemiSky: src.hemiSky.clone(),
@@ -307,8 +376,10 @@ export function cloneTimeState(src) {
 
 export function copyTimeState(out, src) {
   out.key = src.key;
+  out.celestial = src.celestial;
   out.hour = src.hour;
   out.sunDir.copy(src.sunDir);
+  out.celestialPresence = src.celestialPresence;
   out.sunColor.copy(src.sunColor);
   out.sunIntensity = src.sunIntensity;
   out.hemiSky.copy(src.hemiSky);
@@ -346,16 +417,53 @@ export function copyTimeState(out, src) {
   return out;
 }
 
-export function lerpTimeState(out, a, b, t) {
+export function lerpTimeState(out, a, b, t, { relayCrossCelestial = true } = {}) {
   const k = THREE.MathUtils.clamp(t, 0, 1);
   out.key = k < 0.5 ? a.key : b.key;
   out.hour = THREE.MathUtils.lerp(a.hour, b.hour, k);
 
-  // Smooth overhead sun/moon arc interpolation (sunDir.y is always positive, never passes through zero)
-  out.sunDir.lerpVectors(a.sunDir, b.sunDir, k).normalize();
+  const isRelay = relayCrossCelestial && a.celestial && b.celestial && a.celestial !== b.celestial;
 
-  out.sunColor.copy(a.sunColor).lerp(b.sunColor, k);
-  out.sunIntensity = THREE.MathUtils.lerp(a.sunIntensity, b.sunIntensity, k);
+  if (isRelay) {
+    // Sun <-> Moon manual preset relay: outgoing body continues setting/fading to 0 at k=0.5,
+    // then incoming body rises fresh on the left and blooms in smoothly — NEVER sweeps backwards!
+    if (k < 0.5) {
+      const p = k * 2.0; // 0 -> 1
+      const fade = 1.0 - THREE.MathUtils.smoothstep(p, 0.0, 1.0);
+      const setTarget = a.celestial === 'sun' ? SUNSET_DIR : MOONSET_DIR;
+      out.celestial = a.celestial;
+      out.sunDir.lerpVectors(a.sunDir, setTarget, p * 0.45).normalize();
+      out.celestialPresence = a.celestialPresence * fade;
+      out.sunColor.copy(a.sunColor);
+      out.sunIntensity = a.sunIntensity * fade;
+      out.beamScale = a.beamScale * fade;
+      out.beamWarmTint.copy(a.beamWarmTint);
+      out.beamTipTint.copy(a.beamTipTint);
+    } else {
+      const p = (k - 0.5) * 2.0; // 0 -> 1
+      const fade = THREE.MathUtils.smoothstep(p, 0.0, 1.0);
+      const riseStart = b.celestial === 'sun' ? SUNRISE_DIR : MOONRISE_DIR;
+      out.celestial = b.celestial;
+      out.sunDir.lerpVectors(riseStart, b.sunDir, 0.55 + p * 0.45).normalize();
+      out.celestialPresence = b.celestialPresence * fade;
+      out.sunColor.copy(b.sunColor);
+      out.sunIntensity = b.sunIntensity * fade;
+      out.beamScale = b.beamScale * fade;
+      out.beamWarmTint.copy(b.beamWarmTint);
+      out.beamTipTint.copy(b.beamTipTint);
+    }
+  } else {
+    // Same celestial body (Sun -> Sun or Moon -> Moon): continuous overhead glide!
+    out.celestial = k < 0.5 ? a.celestial : b.celestial;
+    out.sunDir.lerpVectors(a.sunDir, b.sunDir, k).normalize();
+    out.celestialPresence = THREE.MathUtils.lerp(a.celestialPresence, b.celestialPresence, k);
+    out.sunColor.copy(a.sunColor).lerp(b.sunColor, k);
+    out.sunIntensity = THREE.MathUtils.lerp(a.sunIntensity, b.sunIntensity, k);
+    out.beamScale = THREE.MathUtils.lerp(a.beamScale, b.beamScale, k);
+    out.beamWarmTint.copy(a.beamWarmTint).lerp(b.beamWarmTint, k);
+    out.beamTipTint.copy(a.beamTipTint).lerp(b.beamTipTint, k);
+  }
+
   out.hemiSky.copy(a.hemiSky).lerp(b.hemiSky, k);
   out.hemiGround.copy(a.hemiGround).lerp(b.hemiGround, k);
   out.hemiIntensity = THREE.MathUtils.lerp(a.hemiIntensity, b.hemiIntensity, k);
@@ -378,10 +486,6 @@ export function lerpTimeState(out, a, b, t) {
   out.skyClear.copy(a.skyClear).lerp(b.skyClear, k);
   out.starStrength = THREE.MathUtils.lerp(a.starStrength, b.starStrength, k);
 
-  out.beamScale = THREE.MathUtils.lerp(a.beamScale, b.beamScale, k);
-  out.beamWarmTint.copy(a.beamWarmTint).lerp(b.beamWarmTint, k);
-  out.beamTipTint.copy(a.beamTipTint).lerp(b.beamTipTint, k);
-
   out.sporeNightFactor = THREE.MathUtils.lerp(a.sporeNightFactor, b.sporeNightFactor, k);
   out.sporeDayTint.copy(a.sporeDayTint).lerp(b.sporeDayTint, k);
   out.sporeGlowBoost = THREE.MathUtils.lerp(a.sporeGlowBoost, b.sporeGlowBoost, k);
@@ -398,9 +502,26 @@ export function lerpTimeState(out, a, b, t) {
   return out;
 }
 
+export function getClosestTimeKey(hour24) {
+  const h = ((hour24 % 24) + 24) % 24;
+  if (h >= 4.0 && h < 9.5) return 'dawn';
+  if (h >= 9.5 && h < 15.5) return 'noon';
+  if (h >= 15.5 && h < 19.6) return 'dusk';
+  if (h >= 19.6 && h < 23.0) return 'night';
+  return 'midnight';
+}
+
+export function formatHour24(hour24) {
+  const h = ((hour24 % 24) + 24) % 24;
+  const totalMins = Math.floor(h * 60);
+  const hh = String(Math.floor(totalMins / 60) % 24).padStart(2, '0');
+  const mm = String(totalMins % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
 /**
  * Evaluates a continuous 24-hour clock value [0, 24) cleanly across the 5 curated keyframes,
- * ready for future real-time synchronization (`new Date()`).
+ * ready for uniform time flow or future real-time synchronization (`new Date()`).
  */
 export function evaluateTimeOfDay(hour24, out = cloneTimeState(TIME_PRESETS.noon)) {
   const h = ((hour24 % 24) + 24) % 24;
@@ -421,6 +542,55 @@ export function evaluateTimeOfDay(hour24, out = cloneTimeState(TIME_PRESETS.noon
     }
   }
 
-  const t = THREE.MathUtils.smoothstep(rel / Math.max(0.001, span), 0, 1);
-  return lerpTimeState(out, prev, next, t);
+  const rawT = THREE.MathUtils.clamp(rel / Math.max(0.001, span), 0, 1);
+  const smoothT = THREE.MathUtils.smoothstep(rawT, 0, 1);
+  // Mostly linear for uniform time progression with gentle C1 corner softening across keyframes
+  const t = THREE.MathUtils.lerp(rawT, smoothT, 0.3);
+  lerpTimeState(out, prev, next, t, { relayCrossCelestial: false });
+
+  // Override celestial direction, beam intensity & light color with strict one-way Sun <-> Moon relay!
+  const relay = sampleCelestialRelay(h, out.sunDir);
+  out.celestial = relay.celestial;
+  out.celestialPresence = relay.presence;
+
+  // Keep beam & directional light color faithful to whichever celestial body is active
+  if (relay.celestial === 'sun') {
+    if (h >= TIME_PRESETS.dusk.hour) {
+      out.sunColor.copy(TIME_PRESETS.dusk.sunColor);
+      out.beamWarmTint.copy(TIME_PRESETS.dusk.beamWarmTint);
+      out.beamTipTint.copy(TIME_PRESETS.dusk.beamTipTint);
+      out.sunIntensity = TIME_PRESETS.dusk.sunIntensity * relay.presence;
+      out.beamScale = TIME_PRESETS.dusk.beamScale * relay.presence;
+    } else if (h < TIME_PRESETS.dawn.hour) {
+      out.sunColor.copy(TIME_PRESETS.dawn.sunColor);
+      out.beamWarmTint.copy(TIME_PRESETS.dawn.beamWarmTint);
+      out.beamTipTint.copy(TIME_PRESETS.dawn.beamTipTint);
+      out.sunIntensity = TIME_PRESETS.dawn.sunIntensity * relay.presence;
+      out.beamScale = TIME_PRESETS.dawn.beamScale * relay.presence;
+    } else {
+      out.sunIntensity *= relay.presence;
+      out.beamScale *= relay.presence;
+    }
+  } else {
+    if (h >= SUNSET_HANDOVER_H && h < TIME_PRESETS.night.hour) {
+      out.sunColor.copy(TIME_PRESETS.night.sunColor);
+      out.beamWarmTint.copy(TIME_PRESETS.night.beamWarmTint);
+      out.beamTipTint.copy(TIME_PRESETS.night.beamTipTint);
+      out.sunIntensity = TIME_PRESETS.night.sunIntensity * relay.presence;
+      out.beamScale = TIME_PRESETS.night.beamScale * relay.presence;
+    } else if (h >= TIME_PRESETS.midnight.hour && h < SUNRISE_HANDOVER_H) {
+      out.sunColor.copy(TIME_PRESETS.midnight.sunColor);
+      out.beamWarmTint.copy(TIME_PRESETS.midnight.beamWarmTint);
+      out.beamTipTint.copy(TIME_PRESETS.midnight.beamTipTint);
+      out.sunIntensity = TIME_PRESETS.midnight.sunIntensity * relay.presence;
+      out.beamScale = TIME_PRESETS.midnight.beamScale * relay.presence;
+    } else {
+      out.sunIntensity *= relay.presence;
+      out.beamScale *= relay.presence;
+    }
+  }
+
+  out.hour = h;
+  out.key = getClosestTimeKey(h);
+  return out;
 }

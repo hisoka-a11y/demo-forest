@@ -41,8 +41,8 @@ function buildGiantTreeTrunkGeo(height = 28, baseRadius = 1.8, seed = 1.0) {
     const t = y / height;
     const ang = Math.atan2(z, x);
 
-    // Flared primordial buttress roots near base
-    const buttress = Math.pow(Math.max(0, 1.0 - t * 3.8), 2.3) * (0.42 + 0.58 * Math.pow(Math.sin(ang * 2.5 + seed) * 0.5 + 0.5, 1.8));
+    // Flared primordial buttress roots near base (integer frequency 3.0 -> seamless at +/-PI!)
+    const buttress = Math.pow(Math.max(0, 1.0 - t * 3.8), 2.3) * (0.42 + 0.58 * Math.pow(Math.sin(ang * 3.0 + seed) * 0.5 + 0.5, 1.8));
     // Vertical bark fluting
     const flute = (ridged2D(Math.cos(ang) * 2.2 + seed, Math.sin(ang) * 2.2 + t * 3.5, 2) - 0.5) * 0.2;
     // Slight organic sway/lean in trunk
@@ -132,7 +132,8 @@ export function createForestSkyDome() {
       uLowColor: forestUniforms.uFogLowColor,
       uMidColor: forestUniforms.uFogHighColor,
       uSunColor: forestUniforms.uFogSunColor,
-      uStarStrength: forestUniforms.uStarStrength
+      uStarStrength: forestUniforms.uStarStrength,
+      uCelestialPresence: forestUniforms.uCelestialPresence
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -149,6 +150,7 @@ export function createForestSkyDome() {
       uniform vec3 uMidColor;
       uniform vec3 uSunColor;
       uniform float uStarStrength;
+      uniform float uCelestialPresence;
       varying vec3 vWorldDir;
 
       float starHash(vec2 p) {
@@ -162,8 +164,8 @@ export function createForestSkyDome() {
         float h = smoothstep(-0.08, 0.55, d.y);
         vec3 col = mix(uLowColor * 0.85, uMidColor * 1.15, h);
         vec3 sunN = normalize(uSunDir);
-        float sunGlow = pow(max(0.0, dot(d, sunN)), 3.0);
-        float sunCore = pow(max(0.0, dot(d, sunN)), 16.0);
+        float sunGlow = pow(max(0.0, dot(d, sunN)), 3.0) * uCelestialPresence;
+        float sunCore = pow(max(0.0, dot(d, sunN)), 16.0) * uCelestialPresence;
         col = mix(col, uSunColor * 1.25, sunGlow * 0.65);
         col += mix(vec3(1.15, 1.12, 0.85), uSunColor * 1.35, clamp(uStarStrength, 0.0, 1.0)) * sunCore * (0.7 - uStarStrength * 0.25);
 

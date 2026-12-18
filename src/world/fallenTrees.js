@@ -1,24 +1,27 @@
 import * as THREE from 'three';
-import { createRng, range, fbm2D, ridged2D } from '../utils/noise.js';
+import { createRng, range, fbm2D, fbm3D, ridged2D } from '../utils/noise.js';
 import { createPixelForestMaterial } from '../art/forestMaterial.js';
 
 /**
  * Shared exact radial & axial trunk surface displacement function so the
  * bark trunk mesh, continuous moss mantle, micro-tufts, and edge fringes
  * register to the exact same gnarled flutes & knots with millimeter precision.
+ * Strictly periodic in theta (mod 2*PI) so the UV seam at theta=0/2*PI is 100% watertight.
  */
 function evalTrunkSurfaceOffset(t, theta, baseR, dirY, { fluteScale = 0.17, seedOffset = 0, hollowEnd = false } = {}) {
-  const v = theta / (Math.PI * 2);
+  const ct = Math.cos(theta);
+  const st = Math.sin(theta);
   const twist = theta + t * 2.1 + seedOffset;
   const flute = ridged2D(Math.cos(twist) * 1.9 + seedOffset, Math.sin(twist) * 1.9 + t * 4.5, 3);
-  const burl = fbm2D(t * 7.5 + seedOffset, v * 5.0 + 3.1, 3);
+  // Periodic 3D circular domain in (cos(theta), sin(theta)) -> zero seam discontinuity at theta = 0 / 2*PI!
+  const burl = fbm3D(t * 7.5 + seedOffset, ct * 1.15 + 3.1, st * 1.15 + 5.7, 3);
   const rootFlare =
     Math.pow(Math.max(0, 1.0 - t * 4.5), 2.0) * (0.22 + 0.18 * Math.sin(theta * 5.0 + seedOffset));
 
   let axialOffset = 0;
   if (hollowEnd && t > 0.88) {
     const endMask = (t - 0.88) / 0.12;
-    const jag = (ridged2D(v * 7.0 + seedOffset, 4.2, 2) - 0.35) * 1.65;
+    const jag = (ridged2D(ct * 1.85 + seedOffset, st * 1.85 + 4.2, 2) - 0.35) * 1.65;
     axialOffset = endMask * endMask * jag;
   }
 
@@ -28,6 +31,28 @@ function evalTrunkSurfaceOffset(t, theta, baseR, dirY, { fluteScale = 0.17, seed
   }
 
   return { r, flute, burl, axialOffset };
+}
+
+/**
+ * Welds vertex normals cleanly across the j=0 / j=radialSegments UV wrap seam
+ * so tubular bark and moss meshes have neither geometric cracks nor shading seams.
+ */
+function weldTubularSeamNormals(geo, tubularSegments, radialSegments) {
+  const normalAttr = geo.attributes.normal;
+  const stride = radialSegments + 1;
+  const n0 = new THREE.Vector3();
+  const n1 = new THREE.Vector3();
+  for (let i = 0; i <= tubularSegments; i++) {
+    const idx0 = i * stride;
+    const idx1 = i * stride + radialSegments;
+    n0.fromBufferAttribute(normalAttr, idx0);
+    n1.fromBufferAttribute(normalAttr, idx1);
+    n0.add(n1);
+    if (n0.lengthSq() > 0.000001) n0.normalize();
+    normalAttr.setXYZ(idx0, n0.x, n0.y, n0.z);
+    normalAttr.setXYZ(idx1, n0.x, n0.y, n0.z);
+  }
+  normalAttr.needsUpdate = true;
 }
 
 /**
@@ -178,7 +203,8 @@ function buildGnarledTrunkGeometry(
 
     for (let j = 0; j <= radialSegments; j++) {
       const v = j / radialSegments;
-      const theta = v * Math.PI * 2;
+      // Pin j === radialSegments to exact theta = 0 so wrap vertices match bit-for-bit
+      const theta = j === radialSegments ? 0 : v * Math.PI * 2;
       dir.set(0, 0, 0).addScaledVector(N, Math.cos(theta)).addScaledVector(B, Math.sin(theta)).normalize();
 
       const surf = evalTrunkSurfaceOffset(t, theta, baseR, dir.y, { fluteScale, seedOffset, hollowEnd });
@@ -261,6 +287,7 @@ function buildGnarledTrunkGeometry(
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+  weldTubularSeamNormals(geo, tubularSegments, radialSegments);
   return geo;
 }
 
@@ -302,7 +329,8 @@ function buildContinuousMossMantleGeometry(
 
     for (let j = 0; j <= radialSegments; j++) {
       const v = j / radialSegments;
-      const theta = v * Math.PI * 2;
+      // Pin j === radialSegments to exact theta = 0 so wrap vertices match bit-for-bit
+      const theta = j === radialSegments ? 0 : v * Math.PI * 2;
       dir.set(0, 0, 0).addScaledVector(N, Math.cos(theta)).addScaledVector(B, Math.sin(theta)).normalize();
 
       const surf = evalTrunkSurfaceOffset(t, theta, baseR, dir.y, { fluteScale, seedOffset, hollowEnd });
@@ -368,6 +396,7 @@ function buildContinuousMossMantleGeometry(
   geo.setAttribute('aMossEdge', new THREE.Float32BufferAttribute(mossEdges, 1));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+  weldTubularSeamNormals(geo, tubularSegments, radialSegments);
   return geo;
 }
 
