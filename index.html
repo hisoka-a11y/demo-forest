@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>林境 · 3D 像素原始森林</title>
+  </head>
+  <body>
+    <canvas id="forest-canvas"></canvas>
+
+    <div class="hud-header">
+      <div class="hud-title">林境 · 倒伏古木</div>
+      <div class="hud-subtitle">左键旋转 · 滚轮缩放 · 右键 / WASD 平移 · 数字键 1-4 切换机位</div>
+    </div>
+
+    <div class="hud-dock">
+      <div class="camera-presets" role="group" aria-label="机位预设">
+        <button class="pill-btn active" data-preset="overview">1 经典俯视</button>
+        <button class="pill-btn" data-preset="macro">2 古树微距</button>
+        <button class="pill-btn" data-preset="elevation">3 落差侧观</button>
+        <button class="pill-btn" data-preset="aerial">4 林海鸟瞰</button>
+      </div>
+      <div class="dock-divider"></div>
+      <button class="pill-btn" id="btn-optics" aria-expanded="false">光学参数</button>
+      <button class="pill-btn icon-btn" id="btn-reset" title="重置视角 (R)">重置</button>
+    </div>
+
+    <aside class="optics-panel hidden" id="optics-panel">
+      <div class="panel-head">
+        <span>画面与光学参数</span>
+        <button class="close-btn" id="btn-close-optics" aria-label="关闭">×</button>
+      </div>
+
+      <label class="slider-row">
+        <div class="slider-label">
+          <span>像素颗粒度</span>
+          <span id="val-pixel">3 px</span>
+        </div>
+        <input id="ctrl-pixel" type="range" min="2" max="6" step="1" value="3" />
+      </label>
+
+      <label class="slider-row">
+        <div class="slider-label">
+          <span>移轴微距景深</span>
+          <span id="val-dof">105%</span>
+        </div>
+        <input id="ctrl-dof" type="range" min="0" max="160" step="5" value="105" />
+      </label>
+
+      <label class="slider-row">
+        <div class="slider-label">
+          <span>丁达尔光柱</span>
+          <span id="val-beams">115%</span>
+        </div>
+        <input id="ctrl-beams" type="range" min="0" max="160" step="5" value="115" />
+      </label>
+
+      <label class="slider-row">
+        <div class="slider-label">
+          <span>柔光泛光 Bloom</span>
+          <span id="val-bloom">65%</span>
+        </div>
+        <input id="ctrl-bloom" type="range" min="0" max="140" step="5" value="65" />
+      </label>
+    </aside>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

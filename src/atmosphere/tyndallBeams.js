@@ -1,0 +1,273 @@
+import * as THREE from 'three';
+
+/**
+ * Volumetric animated golden Tyndall sunbeams slanting diagonally through the
+ * primordial forest canopy.
+ *
+ * Combines tapered volumetric light cones with crossed multi-ray sunlit curtains
+ * so slanted golden shafts remain crisp, luminous, and smoothly volumetric from
+ * every camera orbit angle, gently swaying as overhead canopy foliage shifts.
+ */
+export function createTyndallBeams({ sunDir }) {
+  const group = new THREE.Group();
+  group.name = 'TyndallSunbeams';
+
+  const sharedUniforms = {
+    uTime: { value: 0 },
+    uIntensity: { value: 1.15 },
+    uSceneDepth: { value: null },
+    uResolution: { value: new THREE.Vector2(1280, 720) },
+    uCameraNear: { value: 0.5 },
+    uCameraFar: { value: 130.0 }
+  };
+
+  // Sunbeams descend opposite to sunDir (from upper-left canopy down-right onto the fallen trees!)
+  const rayDownDir = sunDir.clone().negate().normalize();
+
+  function createShaftMaterial({
+    opacity = 0.32,
+    phase = 0.0,
+    warmColor = '#fff0b2',
+    tipColor = '#d6f498',
+    stripeFreq = 3.5,
+    isRibbon = false
+  }) {
+    return new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        ...sharedUniforms,
+        uOpacity: { value: opacity },
+        uPhase: { value: phase },
+        uWarmColor: { value: new THREE.Color(warmColor) },
+        uTipColor: { value: new THREE.Color(tipColor) },
+        uStripeFreq: { value: stripeFreq },
+        uIsRibbon: { value: isRibbon ? 1.0 : 0.0 }
+      },
+      vertexShader: `
+        uniform float uTime;
+        uniform float uPhase;
+        varying vec2 vUv;
+        varying float vViewDepth;
+        varying float vFresnel;
+
+        void main() {
+          vUv = uv;
+          vec3 pos = position;
+
+          // Gentle organic forest-canopy breeze sway (anchors gently near top, drifts softly below)
+          float swayMask = 1.0 - uv.y * 0.65;
+          float sway = sin(uTime * 0.45 + uPhase + uv.y * 1.3) * 0.52
+                     + cos(uTime * 0.28 + uPhase * 1.7) * 0.26;
+          pos.x += sway * swayMask;
+          pos.z += cos(uTime * 0.36 + uPhase * 1.3) * 0.3 * swayMask;
+
+          vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+          vViewDepth = -mvPosition.z;
+
+          vec3 viewNormal = normalize(normalMatrix * normal);
+          vec3 viewDir = normalize(-mvPosition.xyz);
+          // Smooth volumetric silhouette falloff
+          vFresnel = pow(abs(dot(viewNormal, viewDir)), 1.18);
+
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uIntensity;
+        uniform float uOpacity;
+        uniform float uPhase;
+        uniform vec3 uWarmColor;
+        uniform vec3 uTipColor;
+        uniform float uStripeFreq;
+        uniform float uIsRibbon;
+        uniform sampler2D uSceneDepth;
+        uniform vec2 uResolution;
+        uniform float uCameraNear;
+        uniform float uCameraFar;
+
+        varying vec2 vUv;
+        varying float vViewDepth;
+        varying float vFresnel;
+
+        float linearizeDepth(float depth, float nearZ, float farZ) {
+          float zNdc = depth * 2.0 - 1.0;
+          return (2.0 * nearZ * farZ) / (farZ + nearZ - zNdc * (farZ - nearZ));
+        }
+
+        void main() {
+          vec2 screenUv = gl_FragCoord.xy / uResolution;
+          float rawSceneDepth = texture2D(uSceneDepth, screenUv).r;
+          float sceneLinearZ = linearizeDepth(rawSceneDepth, uCameraNear, uCameraFar);
+
+          // Soft volumetric occlusion & smooth blending where sunbeam kisses mossy logs/ground
+          float depthDiff = sceneLinearZ - vViewDepth;
+          float softOcc = smoothstep(-0.35, 3.0, depthDiff);
+          if (softOcc <= 0.001) discard;
+
+          // Smooth longitudinal attenuation: brighter aloft, gently feathering near ground landing
+          float vFade = smoothstep(0.0, 0.24, vUv.y) * smoothstep(1.0, 0.68, vUv.y);
+
+          // Horizontal feathering for flat ribbons vs continuous wrap for cones
+          float hEdge = 1.0;
+          float streakCoord = vUv.x * 6.2831853;
+          if (uIsRibbon > 0.5) {
+            float dx = abs(vUv.x - 0.5) * 2.0;
+            hEdge = pow(smoothstep(1.0, 0.06, dx), 1.45);
+            streakCoord = vUv.x * 9.0;
+          }
+
+          // Distinct animated internal Tyndall sub-rays drifting gently like dappled canopy gaps
+          float rayA = sin(streakCoord * uStripeFreq + sin(uTime * 0.34 + uPhase) * 1.45 + uPhase) * 0.5 + 0.5;
+          float rayB = sin(streakCoord * (uStripeFreq * 1.85) - uTime * 0.22 + uPhase * 2.3) * 0.5 + 0.5;
+          float rayProfile = 0.42 + pow(rayA, 1.8) * 0.46 + pow(rayB, 2.2) * 0.28;
+          float breathe = 0.88 + 0.12 * sin(uTime * 0.52 + uPhase);
+
+          vec3 col = mix(uTipColor, uWarmColor, smoothstep(0.08, 0.82, vUv.y));
+          float alpha = uOpacity * uIntensity * vFade * hEdge * vFresnel * rayProfile * breathe * softOcc;
+
+          // Fade gracefully if camera gets extremely close to a shaft
+          alpha *= smoothstep(1.8, 5.5, vViewDepth);
+
+          gl_FragColor = vec4(col * alpha, alpha);
+        }
+      `
+    });
+  }
+
+  function addSunbeam({
+    landingPoint,
+    length = 32,
+    topRadius = 1.4,
+    bottomRadius = 3.2,
+    opacity = 0.3,
+    phase = 0,
+    warmColor = '#fff0b2',
+    tipColor = '#d6f498',
+    stripeFreq = 3.5
+  }) {
+    const beamContainer = new THREE.Group();
+
+    // 1. Volumetric tapered outer cone
+    const coneGeo = new THREE.CylinderGeometry(topRadius, bottomRadius, length, 24, 10, true);
+    const coneMat = createShaftMaterial({ opacity: opacity * 0.72, phase, warmColor, tipColor, stripeFreq, isRibbon: false });
+    beamContainer.add(new THREE.Mesh(coneGeo, coneMat));
+
+    // 2. Two crossed slanted multi-ray light ribbons for unmistakable golden god-ray streaks!
+    const ribbonW = (topRadius + bottomRadius) * 1.05;
+    const ribbonGeo = new THREE.PlaneGeometry(ribbonW, length, 4, 10);
+    const ribMatA = createShaftMaterial({ opacity: opacity * 0.92, phase: phase + 0.8, warmColor, tipColor, stripeFreq: stripeFreq * 0.85, isRibbon: true });
+    const ribA = new THREE.Mesh(ribbonGeo, ribMatA);
+    beamContainer.add(ribA);
+
+    const ribMatB = createShaftMaterial({ opacity: opacity * 0.75, phase: phase + 2.3, warmColor: '#fff7d4', tipColor, stripeFreq: stripeFreq * 1.1, isRibbon: true });
+    const ribB = new THREE.Mesh(ribbonGeo, ribMatB);
+    ribB.rotation.y = Math.PI * 0.5;
+    beamContainer.add(ribB);
+
+    const center = landingPoint.clone().addScaledVector(rayDownDir, -length * 0.44);
+    beamContainer.position.copy(center);
+
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), rayDownDir);
+    beamContainer.quaternion.copy(q);
+
+    group.add(beamContainer);
+  }
+
+  // 1. PRIMARY HERO SUNBEAM: bathes the expanded sunlit sprout sanctuary atop Upper Colossal Log (Tree B)
+  addSunbeam({
+    landingPoint: new THREE.Vector3(0.9, 4.65, -0.85),
+    length: 35,
+    topRadius: 1.75,
+    bottomRadius: 4.15,
+    opacity: 0.32,
+    phase: 0.4,
+    warmColor: '#fff2b6',
+    tipColor: '#dcfa9e',
+    stripeFreq: 3.0
+  });
+
+  // 2. SECONDARY HERO SUNBEAM: slices onto the expanded sunlit terrace of Lower Colossal Log (Tree A left-mid)
+  addSunbeam({
+    landingPoint: new THREE.Vector3(-5.2, 2.25, 3.2),
+    length: 33,
+    topRadius: 1.25,
+    bottomRadius: 3.05,
+    opacity: 0.25,
+    phase: 2.1,
+    warmColor: '#fff0b2',
+    tipColor: '#d5f394',
+    stripeFreq: 2.8
+  });
+
+  // 3. VALLEY HOLLOW SUNBEAM: pours through the arch onto the glowing sunlit mossy glade below-right
+  addSunbeam({
+    landingPoint: new THREE.Vector3(5.0, -1.6, 0.8),
+    length: 35,
+    topRadius: 1.15,
+    bottomRadius: 2.8,
+    opacity: 0.22,
+    phase: 3.7,
+    warmColor: '#ffefad',
+    tipColor: '#c9ec88',
+    stripeFreq: 3.2
+  });
+
+  // 4. PRIMORDIAL BACKDROP SHAFTS: slanting dramatically between the distant misty giant tree trunks!
+  addSunbeam({
+    landingPoint: new THREE.Vector3(-8.8, 1.6, -10.5),
+    length: 40,
+    topRadius: 1.9,
+    bottomRadius: 4.5,
+    opacity: 0.24,
+    phase: 1.3,
+    warmColor: '#faf2be',
+    tipColor: '#b9e0ae',
+    stripeFreq: 2.6
+  });
+
+  addSunbeam({
+    landingPoint: new THREE.Vector3(2.4, 2.0, -13.5),
+    length: 42,
+    topRadius: 2.1,
+    bottomRadius: 4.9,
+    opacity: 0.25,
+    phase: 4.9,
+    warmColor: '#faf2be',
+    tipColor: '#b9e0ae',
+    stripeFreq: 2.5
+  });
+
+  addSunbeam({
+    landingPoint: new THREE.Vector3(10.8, 1.2, -9.5),
+    length: 38,
+    topRadius: 1.6,
+    bottomRadius: 3.8,
+    opacity: 0.2,
+    phase: 5.8,
+    warmColor: '#f7efbc',
+    tipColor: '#b5dcab',
+    stripeFreq: 3.0
+  });
+
+  addSunbeam({
+    landingPoint: new THREE.Vector3(-3.2, 2.8, -5.5),
+    length: 32,
+    topRadius: 0.95,
+    bottomRadius: 2.2,
+    opacity: 0.2,
+    phase: 2.9,
+    warmColor: '#fff3bc',
+    tipColor: '#d4f29a',
+    stripeFreq: 3.6
+  });
+
+  return {
+    group,
+    uniforms: sharedUniforms
+  };
+}
