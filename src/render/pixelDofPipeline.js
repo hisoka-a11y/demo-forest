@@ -29,6 +29,13 @@ export class PixelDofPipeline {
     this.dofStrength = dofStrength;
     this.tiltStrength = tiltStrength;
     this.bloomStrength = bloomStrength;
+    this.bloomThreshold = 0.72;
+    this.bloomBoost = 1.0;
+    this.exposure = 1.04;
+    this.clearColor = new THREE.Color(0x1e3832);
+    this.gradeShadow = new THREE.Vector3(-0.008, 0.007, 0.012);
+    this.gradeHighlight = new THREE.Vector3(0.018, 0.014, -0.006);
+    this.vignetteMin = 0.76;
     this.focusDistance = 18.5;
     this.focusRange = 6.2;
 
@@ -154,7 +161,11 @@ export class PixelDofPipeline {
         uDofStrength: { value: this.dofStrength },
         uTiltStrength: { value: this.tiltStrength },
         uBloomStrength: { value: this.bloomStrength },
-        uEdgeStrength: { value: 0.16 }
+        uEdgeStrength: { value: 0.16 },
+        uExposure: { value: this.exposure },
+        uGradeShadow: { value: this.gradeShadow.clone() },
+        uGradeHighlight: { value: this.gradeHighlight.clone() },
+        uVignetteMin: { value: this.vignetteMin }
       },
       vertexShader: baseVert,
       fragmentShader: `
@@ -172,6 +183,10 @@ export class PixelDofPipeline {
         uniform float uTiltStrength;
         uniform float uBloomStrength;
         uniform float uEdgeStrength;
+        uniform float uExposure;
+        uniform vec3 uGradeShadow;
+        uniform vec3 uGradeHighlight;
+        uniform float uVignetteMin;
 
         varying vec2 vUv;
 
@@ -317,19 +332,19 @@ export class PixelDofPipeline {
 
           vec3 hdr = finalScene + bloom + overlay;
 
-          // Rich sunlit primordial forest filmic color grade
-          hdr *= 1.04;
+          // Rich primordial forest filmic color grade (dynamically adapted per time-of-day)
+          hdr *= uExposure;
           vec3 mapped = acesFilm(hdr);
 
-          // Subtle split-toning: warm sunlit golden highlights, lush deep emerald-teal shadows
+          // Split-toning: warm sunlit / sunset / moonlit highlights & deep emerald / plum / indigo shadows
           float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-          mapped += vec3(-0.008, 0.007, 0.012) * (1.0 - smoothstep(0.0, 0.42, luma));
-          mapped += vec3(0.018, 0.014, -0.006) * smoothstep(0.48, 0.95, luma);
+          mapped += uGradeShadow * (1.0 - smoothstep(0.0, 0.42, luma));
+          mapped += uGradeHighlight * smoothstep(0.48, 0.95, luma);
 
           // Delicate optical macro lens vignette
           vec2 vigPos = (vUv - 0.5) * vec2(aspect * 0.62, 1.0);
           float vig = 1.0 - smoothstep(0.42, 0.96, dot(vigPos, vigPos));
-          mapped *= mix(0.76, 1.0, vig);
+          mapped *= mix(uVignetteMin, 1.0, vig);
 
           // Linear -> sRGB display output
           vec3 srgb = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
@@ -387,12 +402,13 @@ export class PixelDofPipeline {
 
     // 1. Render crisp low-res pixelated HDR world + DepthTexture
     renderer.setRenderTarget(this.pixelTarget);
-    renderer.setClearColor(0x1e3832, 1);
+    renderer.setClearColor(this.clearColor, 1);
     renderer.clear(true, true, false);
     renderer.render(worldScene, camera);
 
     // 2. Bloom extract + 2-stage separable wide Gaussian blur
     this.bloomExtractMat.uniforms.tDiffuse.value = this.pixelTarget.texture;
+    this.bloomExtractMat.uniforms.uThreshold.value = this.bloomThreshold;
     renderer.setRenderTarget(this.bloomTargetA);
     renderer.render(this.bloomExtractScene, this.quadCamera);
 
@@ -448,7 +464,11 @@ export class PixelDofPipeline {
     cu.uFocusRange.value = this.focusRange;
     cu.uDofStrength.value = this.dofStrength;
     cu.uTiltStrength.value = this.tiltStrength;
-    cu.uBloomStrength.value = this.bloomStrength;
+    cu.uBloomStrength.value = this.bloomStrength * this.bloomBoost;
+    cu.uExposure.value = this.exposure;
+    cu.uGradeShadow.value.copy(this.gradeShadow);
+    cu.uGradeHighlight.value.copy(this.gradeHighlight);
+    cu.uVignetteMin.value = this.vignetteMin;
 
     renderer.setRenderTarget(null);
     renderer.render(this.compositeScene, this.quadCamera);

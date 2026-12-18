@@ -9,8 +9,16 @@ import { createFallenTrees } from './world/fallenTrees.js';
 import { createLogFerns } from './world/logFerns.js';
 import { createLogFungiAndVines } from './world/logFungiAndVines.js';
 import { createForestSkyDome, createForestCanopyAndFlora } from './world/forestCanopy.js';
+import { createFallingLeaves } from './world/fallingLeaves.js';
 import { createTyndallBeams } from './atmosphere/tyndallBeams.js';
 import { createForestSpores } from './atmosphere/forestSpores.js';
+import {
+  TIME_PRESETS,
+  cloneTimeState,
+  copyTimeState,
+  lerpTimeState,
+  evaluateTimeOfDay
+} from './atmosphere/timeOfDay.js';
 import { PixelDofPipeline } from './render/pixelDofPipeline.js';
 
 // =========================================================================
@@ -133,22 +141,34 @@ worldScene.add(logFungiAndVines);
 const canopyAndFlora = createForestCanopyAndFlora(textures);
 worldScene.add(canopyAndFlora);
 
+const fallingLeaves = createFallingLeaves(textures, fallenTrees);
+worldScene.add(fallingLeaves.group);
+
+const DEFAULT_SETTINGS = {
+  pixelScale: 3,
+  dofPercent: 105,
+  beamsPercent: 115,
+  bloomPercent: 65,
+  windPercent: 100,
+  timeKey: 'noon'
+};
+
 // High-res Volumetric Atmosphere Overlay (depth-occluded against the low-res pixel scene!)
 const tyndall = createTyndallBeams({ sunDir });
-tyndall.uniforms.uIntensity.value = 1.15;
+tyndall.uniforms.uIntensity.value = DEFAULT_SETTINGS.beamsPercent / 100;
 overlayScene.add(tyndall.group);
 
-const spores = createForestSpores({ count: 440 });
+const spores = createForestSpores({ count: 260 });
 overlayScene.add(spores.points);
 
 // =========================================================================
 // 3. PIXEL-ART + TILT-SHIFT MACRO DOF + BLOOM RENDERING PIPELINE
 // =========================================================================
 const pipeline = new PixelDofPipeline(renderer, {
-  pixelScale: 3,
-  dofStrength: 1.05,
+  pixelScale: DEFAULT_SETTINGS.pixelScale,
+  dofStrength: DEFAULT_SETTINGS.dofPercent / 100,
   tiltStrength: 0.38,
-  bloomStrength: 0.65
+  bloomStrength: DEFAULT_SETTINGS.bloomPercent / 100
 });
 
 function handleResize() {
@@ -201,8 +221,6 @@ document.querySelectorAll('.camera-presets .pill-btn').forEach((btn) => {
   btn.addEventListener('click', () => selectPreset(btn.dataset.preset));
 });
 
-document.getElementById('btn-reset').addEventListener('click', () => selectPreset('overview'));
-
 // Optics panel toggle & live sliders
 const opticsPanel = document.getElementById('optics-panel');
 const btnOptics = document.getElementById('btn-optics');
@@ -220,37 +238,169 @@ btnCloseOptics.addEventListener('click', () => toggleOptics(false));
 
 const ctrlPixel = document.getElementById('ctrl-pixel');
 const valPixel = document.getElementById('val-pixel');
-ctrlPixel.addEventListener('input', () => {
-  const v = Number(ctrlPixel.value);
-  valPixel.textContent = `${v} px`;
-  pipeline.setPixelScale(v);
-});
-
 const ctrlDof = document.getElementById('ctrl-dof');
 const valDof = document.getElementById('val-dof');
-ctrlDof.addEventListener('input', () => {
-  const v = Number(ctrlDof.value);
-  valDof.textContent = `${v}%`;
-  pipeline.dofStrength = v / 100;
-});
-
 const ctrlBeams = document.getElementById('ctrl-beams');
 const valBeams = document.getElementById('val-beams');
-ctrlBeams.addEventListener('input', () => {
-  const v = Number(ctrlBeams.value);
-  valBeams.textContent = `${v}%`;
-  tyndall.uniforms.uIntensity.value = v / 100;
-});
-
 const ctrlBloom = document.getElementById('ctrl-bloom');
 const valBloom = document.getElementById('val-bloom');
-ctrlBloom.addEventListener('input', () => {
-  const v = Number(ctrlBloom.value);
+const ctrlWind = document.getElementById('ctrl-wind');
+const valWind = document.getElementById('val-wind');
+
+let windIntensity = DEFAULT_SETTINGS.windPercent / 100;
+
+function applyPixelScale(v) {
+  ctrlPixel.value = String(v);
+  valPixel.textContent = `${v} px`;
+  pipeline.setPixelScale(v);
+}
+
+function applyDof(v) {
+  ctrlDof.value = String(v);
+  valDof.textContent = `${v}%`;
+  pipeline.dofStrength = v / 100;
+}
+
+function applyBeams(v) {
+  ctrlBeams.value = String(v);
+  valBeams.textContent = `${v}%`;
+  tyndall.uniforms.uIntensity.value = v / 100;
+}
+
+function applyBloom(v) {
+  ctrlBloom.value = String(v);
   valBloom.textContent = `${v}%`;
   pipeline.bloomStrength = v / 100;
+}
+
+function applyWind(v) {
+  ctrlWind.value = String(v);
+  valWind.textContent = `${v}%`;
+  windIntensity = v / 100;
+  forestUniforms.uWindIntensity.value = windIntensity;
+  tyndall.uniforms.uWindIntensity.value = windIntensity;
+  spores.uniforms.uWindIntensity.value = windIntensity;
+}
+
+// =========================================================================
+// 4B. TIME-OF-DAY STATE & SMOOTH TRANSITIONS (READY FOR FUTURE REAL-TIME SYNC)
+// =========================================================================
+const currentTimeState = cloneTimeState(TIME_PRESETS[DEFAULT_SETTINGS.timeKey]);
+let activeTimeKey = DEFAULT_SETTINGS.timeKey;
+let timeTransition = null;
+
+function applyTimeOfDayState(state, elapsed = 0) {
+  // 1. Directional sun/moon light + shared shader sun vector + volumetric Tyndall beam angle
+  forestUniforms.uSunDir.value.copy(state.sunDir);
+  sunLight.position.copy(state.sunDir).multiplyScalar(34);
+  sunLight.color.copy(state.sunColor);
+  sunLight.intensity = state.sunIntensity;
+  tyndall.setSunDirection(state.sunDir);
+
+  // 2. Hemisphere & local bounce lights (with living breath pulse)
+  hemiLight.color.copy(state.hemiSky);
+  hemiLight.groundColor.copy(state.hemiGround);
+  hemiLight.intensity = state.hemiIntensity;
+
+  const upperBreath = 1.0 + Math.sin(elapsed * 0.9) * 0.095;
+  const lowerBreath = 1.0 + Math.cos(elapsed * 0.78 + 1.1) * 0.105;
+  heroBounceUpper.color.copy(state.bounceUpperColor);
+  heroBounceUpper.intensity = state.bounceUpperIntensity * upperBreath;
+  heroBounceLower.color.copy(state.bounceLowerColor);
+  heroBounceLower.intensity = state.bounceLowerIntensity * lowerBreath;
+  hollowBounce.color.copy(state.bounceHollowColor);
+  hollowBounce.intensity = state.bounceHollowIntensity;
+
+  // 3. 3-tone vertical forest mist, pixel rim/shadow tint & starry night sky
+  forestUniforms.uFogLowColor.value.copy(state.fogLow);
+  forestUniforms.uFogHighColor.value.copy(state.fogHigh);
+  forestUniforms.uFogSunColor.value.copy(state.fogSun);
+  forestUniforms.uFogNear.value = state.fogNear;
+  forestUniforms.uFogFar.value = state.fogFar;
+  forestUniforms.uRimColor.value.copy(state.rimColor);
+  forestUniforms.uShadowTint.value.copy(state.shadowTint);
+  forestUniforms.uStarStrength.value = state.starStrength;
+
+  // 4. Tyndall sunbeam / moonbeam color & intensity scaling
+  tyndall.uniforms.uTimeScale.value = state.beamScale;
+  tyndall.uniforms.uTimeWarmColor.value.copy(state.beamWarmTint);
+  tyndall.uniforms.uTimeTipColor.value.copy(state.beamTipTint);
+
+  // 5. Daytime dust -> nocturnal fireflies & bioluminescent Mycena mushrooms
+  spores.uniforms.uNightFactor.value = state.sporeNightFactor;
+  spores.uniforms.uDayTint.value.copy(state.sporeDayTint);
+  spores.uniforms.uGlowBoost.value = state.sporeGlowBoost;
+  fallingLeaves.setNightFactor(state.sporeNightFactor);
+  if (logFungiAndVines.userData.updateFungiGlow) {
+    logFungiAndVines.userData.updateFungiGlow(state.fungiGlow, elapsed);
+  }
+
+  // 6. Camera / Post-processing filmic color grade, exposure, bloom & vignette
+  pipeline.clearColor.copy(state.skyClear);
+  pipeline.exposure = state.exposure;
+  pipeline.bloomThreshold = state.bloomThreshold;
+  pipeline.bloomBoost = state.bloomBoost;
+  pipeline.gradeShadow.copy(state.gradeShadow);
+  pipeline.gradeHighlight.copy(state.gradeHighlight);
+  pipeline.vignetteMin = state.vignetteMin;
+}
+
+function selectTimePreset(key, { instant = false } = {}) {
+  const target = TIME_PRESETS[key];
+  if (!target) return;
+  activeTimeKey = key;
+
+  if (instant) {
+    timeTransition = null;
+    copyTimeState(currentTimeState, target);
+    applyTimeOfDayState(currentTimeState, clock ? clock.elapsedTime : 0);
+  } else {
+    timeTransition = {
+      from: cloneTimeState(currentTimeState),
+      to: target,
+      progress: 0,
+      duration: 1.35
+    };
+  }
+
+  document.querySelectorAll('.time-presets .time-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.time === key);
+  });
+}
+
+document.querySelectorAll('.time-presets .time-btn').forEach((btn) => {
+  btn.addEventListener('click', () => selectTimePreset(btn.dataset.time));
 });
 
-// Keyboard shortcuts (1-4 presets, R reset, WASD / Arrows gentle pan)
+// Expose continuous 24h evaluation hook for future real-time clock synchronization or debugging
+window.forestTime = {
+  selectPreset: selectTimePreset,
+  setHour(hour24) {
+    timeTransition = null;
+    evaluateTimeOfDay(hour24, currentTimeState);
+    applyTimeOfDayState(currentTimeState, clock.elapsedTime);
+  }
+};
+
+function resetSceneAndParams() {
+  applyPixelScale(DEFAULT_SETTINGS.pixelScale);
+  applyDof(DEFAULT_SETTINGS.dofPercent);
+  applyBeams(DEFAULT_SETTINGS.beamsPercent);
+  applyBloom(DEFAULT_SETTINGS.bloomPercent);
+  applyWind(DEFAULT_SETTINGS.windPercent);
+  selectTimePreset(DEFAULT_SETTINGS.timeKey);
+  selectPreset('overview');
+}
+
+document.getElementById('btn-reset').addEventListener('click', resetSceneAndParams);
+
+ctrlPixel.addEventListener('input', () => applyPixelScale(Number(ctrlPixel.value)));
+ctrlDof.addEventListener('input', () => applyDof(Number(ctrlDof.value)));
+ctrlBeams.addEventListener('input', () => applyBeams(Number(ctrlBeams.value)));
+ctrlBloom.addEventListener('input', () => applyBloom(Number(ctrlBloom.value)));
+ctrlWind.addEventListener('input', () => applyWind(Number(ctrlWind.value)));
+
+// Keyboard shortcuts (1-4 presets, R reset camera & params, WASD / Arrows gentle pan)
 const keysDown = new Set();
 window.addEventListener('keydown', (e) => {
   if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
@@ -259,7 +409,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === '2') selectPreset('macro');
   else if (k === '3') selectPreset('elevation');
   else if (k === '4') selectPreset('aerial');
-  else if (k === 'r') selectPreset('overview');
+  else if (k === 'r') resetSceneAndParams();
   else if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
     keysDown.add(k);
     activeTransition = null;
@@ -276,6 +426,9 @@ const clock = new THREE.Clock();
 const forwardVec = new THREE.Vector3();
 const rightVec = new THREE.Vector3();
 const moveDelta = new THREE.Vector3();
+
+// Ensure initial frame strictly reflects DEFAULT_SETTINGS.timeKey ('noon')
+applyTimeOfDayState(currentTimeState, 0);
 
 function clampPanTarget() {
   controls.target.x = THREE.MathUtils.clamp(controls.target.x, -7.5, 7.5);
@@ -305,14 +458,27 @@ function animate() {
   const dt = Math.min(0.05, clock.getDelta());
   const elapsed = clock.elapsedTime;
 
-  // Update live world & atmosphere time uniforms
-  forestUniforms.uTime.value = elapsed;
-  tyndall.uniforms.uTime.value = elapsed;
-  spores.uniforms.uTime.value = elapsed;
+  // Smooth time-of-day transitions
+  if (timeTransition) {
+    timeTransition.progress += dt / timeTransition.duration;
+    const t = Math.min(1, timeTransition.progress);
+    const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    lerpTimeState(currentTimeState, timeTransition.from, timeTransition.to, ease);
+    if (t >= 1) timeTransition = null;
+  }
+  applyTimeOfDayState(currentTimeState, elapsed);
 
-  // Subtle living pulse on sunlit canopy bounce lights
-  heroBounceUpper.intensity = 1.45 + Math.sin(elapsed * 0.9) * 0.14;
-  heroBounceLower.intensity = 0.95 + Math.cos(elapsed * 0.78 + 1.1) * 0.1;
+  // Update live world & atmosphere time + unified breeze field uniforms (modulated by time-of-day cadence)
+  const effectiveWind = windIntensity * currentTimeState.windMultiplier;
+  forestUniforms.uTime.value = elapsed;
+  forestUniforms.uWindIntensity.value = effectiveWind;
+  tyndall.uniforms.uTime.value = elapsed;
+  tyndall.uniforms.uWindIntensity.value = effectiveWind;
+  spores.uniforms.uTime.value = elapsed;
+  spores.uniforms.uWindIntensity.value = effectiveWind;
+
+  // Update aerodynamic drifting leaves & resting moss-bed leaf micro-tremors/lift-offs
+  fallingLeaves.update(dt, elapsed, effectiveWind);
 
   // Smooth camera preset transitions
   if (activeTransition) {

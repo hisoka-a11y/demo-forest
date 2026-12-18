@@ -543,6 +543,8 @@ export function createLogFungiAndVines(textures, fallenTrees) {
   addMiniUmbrellaCluster({ logId: 'upper', tCenter: 0.59, thetaCenter: -0.46, count: 7, baseScale: 1.02 });
   // Surprise #2: tucked deeper inside the damp shaded underside root nook of Lower Log!
   addMiniUmbrellaCluster({ logId: 'lower', tCenter: 0.395, thetaCenter: -0.56, count: 6, baseScale: 0.96 });
+  // Surprise #3: tiny hidden twilight cluster nestled beneath Upper Log's right arch below Cluster #2!
+  addMiniUmbrellaCluster({ logId: 'upper', tCenter: 0.805, thetaCenter: -0.42, count: 5, baseScale: 0.9 });
 
   const umbrellaGeo = buildUmbrellaMushroomGeo(0.38, 0.13);
   const umbrellaInst = new THREE.InstancedMesh(umbrellaGeo, umbrellaMat, umbrellaEntries.length);
@@ -554,6 +556,41 @@ export function createLogFungiAndVines(textures, fallenTrees) {
   umbrellaInst.instanceMatrix.needsUpdate = true;
   if (umbrellaInst.instanceColor) umbrellaInst.instanceColor.needsUpdate = true;
   group.add(umbrellaInst);
+
+  // Subtle localized bioluminescent PointLights at the 3 Mycena crevices (completely off by day,
+  // softly illuminating nearby damp bark & bracket undersides with aqua-cyan fairy light at night!)
+  const fungiGlowSpots = [
+    { pt: getPoint('upper', 0.59, -0.46), baseInt: 1.15, radius: 5.2, phase: 0.2 },
+    { pt: getPoint('lower', 0.395, -0.56), baseInt: 0.92, radius: 4.5, phase: 2.1 },
+    { pt: getPoint('upper', 0.805, -0.42), baseInt: 0.82, radius: 4.4, phase: 4.0 }
+  ];
+  const fungiGlowLights = fungiGlowSpots.map((spot) => {
+    const light = new THREE.PointLight('#64ffe8', 0.0, spot.radius, 1.9);
+    light.position.copy(spot.pt.barkPos).addScaledVector(spot.pt.normal, 0.32);
+    group.add(light);
+    return { light, baseInt: spot.baseInt, phase: spot.phase };
+  });
+
+  const dayEmissive = new THREE.Color('#bcdcc6');
+  const nightEmissive = new THREE.Color('#5efce8');
+  const dayBaseCol = new THREE.Color('#e8f0dc');
+  const nightBaseCol = new THREE.Color('#c8fff5');
+
+  group.userData.updateFungiGlow = (glowLevel, elapsed) => {
+    const g = Math.max(0, glowLevel);
+    const blend = Math.min(1, g);
+    const breath = 0.88 + 0.12 * Math.sin(elapsed * 1.15);
+
+    umbrellaMat.emissive.copy(dayEmissive).lerp(nightEmissive, blend);
+    umbrellaMat.color.copy(dayBaseCol).lerp(nightBaseCol, blend * 0.75);
+    umbrellaMat.emissiveIntensity = 0.16 + g * 1.65 * breath;
+
+    for (let i = 0; i < fungiGlowLights.length; i++) {
+      const item = fungiGlowLights[i];
+      const localPulse = 0.86 + 0.14 * Math.sin(elapsed * 1.25 + item.phase);
+      item.light.intensity = g * item.baseInt * localPulse;
+    }
+  };
 
   // =========================================================================
   // 4. WRAPPING WOODY ANCIENT LIANAS + SPARSE PIXEL HEART-LEAF SPRIGS

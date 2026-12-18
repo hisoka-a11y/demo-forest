@@ -119,6 +119,7 @@ function buildFoliageClusterGeo(size = 3.2) {
 
 /**
  * Creates a primordial sunlit misty forest sky dome behind the distant forest canopy
+ * with subtle crisp pixel-art stars peeking through the tree crowns at night & midnight.
  */
 export function createForestSkyDome() {
   const skyGeo = new THREE.SphereGeometry(95, 24, 16);
@@ -126,10 +127,12 @@ export function createForestSkyDome() {
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
+      uTime: forestUniforms.uTime,
       uSunDir: forestUniforms.uSunDir,
       uLowColor: forestUniforms.uFogLowColor,
       uMidColor: forestUniforms.uFogHighColor,
-      uSunColor: forestUniforms.uFogSunColor
+      uSunColor: forestUniforms.uFogSunColor,
+      uStarStrength: forestUniforms.uStarStrength
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -140,20 +143,59 @@ export function createForestSkyDome() {
       }
     `,
     fragmentShader: `
+      uniform float uTime;
       uniform vec3 uSunDir;
       uniform vec3 uLowColor;
       uniform vec3 uMidColor;
       uniform vec3 uSunColor;
+      uniform float uStarStrength;
       varying vec3 vWorldDir;
+
+      float starHash(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
 
       void main() {
         vec3 d = normalize(vWorldDir);
         float h = smoothstep(-0.08, 0.55, d.y);
         vec3 col = mix(uLowColor * 0.85, uMidColor * 1.15, h);
-        float sunGlow = pow(max(0.0, dot(d, normalize(uSunDir))), 3.0);
-        float sunCore = pow(max(0.0, dot(d, normalize(uSunDir))), 16.0);
+        vec3 sunN = normalize(uSunDir);
+        float sunGlow = pow(max(0.0, dot(d, sunN)), 3.0);
+        float sunCore = pow(max(0.0, dot(d, sunN)), 16.0);
         col = mix(col, uSunColor * 1.25, sunGlow * 0.65);
-        col += vec3(1.15, 1.12, 0.85) * sunCore * 0.7;
+        col += mix(vec3(1.15, 1.12, 0.85), uSunColor * 1.35, clamp(uStarStrength, 0.0, 1.0)) * sunCore * (0.7 - uStarStrength * 0.25);
+
+        // Crisp quantized pixel-art stars peeking through upper canopy openings at night & midnight
+        if (uStarStrength > 0.005 && d.y > -0.06) {
+          float az = atan(d.x, d.z);
+          float el = asin(clamp(d.y, -1.0, 1.0));
+          vec2 starGrid = vec2(az * 46.0, el * 46.0);
+          vec2 cell = floor(starGrid);
+          vec2 local = fract(starGrid);
+          float rnd = starHash(cell);
+
+          if (rnd > 0.956) {
+            // Keep stars razor-sharp 1-pixel gems centered cleanly inside the grid cell
+            vec2 center = vec2(0.3 + starHash(cell + 17.1) * 0.4, 0.3 + starHash(cell + 31.7) * 0.4);
+            float dist = length(local - center);
+            float starSize = rnd > 0.990 ? 0.28 : 0.20;
+            float dotMask = step(dist, starSize);
+            float twinkle = 0.55 + 0.45 * sin(uTime * (1.2 + rnd * 2.4) + rnd * 62.83);
+            float elevMask = smoothstep(-0.06, 0.14, d.y);
+            // Soft cool silver-white, pale moon-blue, and rare warm starlight tints
+            float hueSeed = starHash(cell + 53.9);
+            vec3 starCol = hueSeed > 0.82
+              ? vec3(1.0, 0.94, 0.78)
+              : hueSeed > 0.35
+                ? vec3(0.84, 0.95, 1.05)
+                : vec3(0.72, 0.92, 1.15);
+            float bright = (rnd > 0.990 ? 1.55 : 0.95) * dotMask * twinkle * elevMask * uStarStrength;
+            col += starCol * bright;
+          }
+        }
+
         gl_FragColor = vec4(col, 1.0);
       }
     `

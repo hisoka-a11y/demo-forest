@@ -21,8 +21,16 @@
         <button class="pill-btn" data-preset="aerial">4 林海鸟瞰</button>
       </div>
       <div class="dock-divider"></div>
+      <div class="time-presets" role="group" aria-label="时间时段">
+        <button class="pill-btn time-btn" data-time="dawn">清晨</button>
+        <button class="pill-btn time-btn active" data-time="noon">正午</button>
+        <button class="pill-btn time-btn" data-time="dusk">黄昏</button>
+        <button class="pill-btn time-btn" data-time="night">夜晚</button>
+        <button class="pill-btn time-btn" data-time="midnight">午夜</button>
+      </div>
+      <div class="dock-divider"></div>
       <button class="pill-btn" id="btn-optics" aria-expanded="false">光学参数</button>
-      <button class="pill-btn icon-btn" id="btn-reset" title="重置视角 (R)">重置</button>
+      <button class="pill-btn icon-btn" id="btn-reset" title="重置视角与参数 (R)">重置</button>
     </div>
 
     <aside class="optics-panel hidden" id="optics-panel">
@@ -61,6 +69,14 @@
           <span id="val-bloom">65%</span>
         </div>
         <input id="ctrl-bloom" type="range" min="0" max="140" step="5" value="65" />
+      </label>
+
+      <label class="slider-row">
+        <div class="slider-label">
+          <span>林风强度</span>
+          <span id="val-wind">100%</span>
+        </div>
+        <input id="ctrl-wind" type="range" min="0" max="220" step="10" value="100" />
       </label>
     </aside>
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIND_DIR, WIND_GLSL_HELPERS } from '../atmosphere/windField.js';
 
 /**
  * Shared live uniforms updated every frame so every pixel-art forest material
@@ -6,22 +7,27 @@ import * as THREE from 'three';
  */
 export const forestUniforms = {
   uTime: { value: 0 },
+  uWindIntensity: { value: 1.0 },
+  uWindDir: { value: WIND_DIR.clone() },
   uSunDir: { value: new THREE.Vector3(-0.68, 0.68, 0.22).normalize() },
   uFogLowColor: { value: new THREE.Color('#274a42') },
   uFogHighColor: { value: new THREE.Color('#a4c99e') },
   uFogSunColor: { value: new THREE.Color('#e3f0b8') },
   uFogNear: { value: 18.0 },
-  uFogFar: { value: 68.0 }
+  uFogFar: { value: 68.0 },
+  uRimColor: { value: new THREE.Vector3(1.05, 1.0, 0.6) },
+  uShadowTint: { value: new THREE.Vector3(0.025, 0.055, 0.052) },
+  uStarStrength: { value: 0.0 }
 };
 
 /**
  * Creates a Three.js MeshLambertMaterial customized via onBeforeCompile for:
  * 1. Hand-pixeled cel-shading bands with 4x4 Bayer ordered dithering
- * 2. Animated dappled sunlight filtering down through overhead primordial canopy
+ * 2. Animated dappled sunlight filtering down through overhead primordial canopy (wind-coupled)
  * 3. Subtle warm rim & foliage subsurface translucency
  * 4. Multi-tone vertical + sun-scattered primordial forest mist
- * 5. Optional vertex wind sway (foliage, ferns, hanging vines)
- * 6. Optional near-camera dither fade (so foreground framing boughs never clip harshly)
+ * 5. World-space traveling-gust vertex wind sway (foliage, ferns, hanging vines, aerial roots)
+ * 6. Optional near-camera dither fade & instanced sprite-atlas UV sub-tiles
  */
 export function createPixelForestMaterial({
   map = null,
@@ -40,7 +46,8 @@ export function createPixelForestMaterial({
   rimStrength = 0.16,
   cameraFadeDist = 0.0,
   fogScale = 1.0,
-  mossEdgeCutout = false
+  mossEdgeCutout = false,
+  uvAtlasScale = 1.0
 } = {}) {
   const mat = new THREE.MeshLambertMaterial({
     map,
@@ -52,6 +59,8 @@ export function createPixelForestMaterial({
     vertexColors
   });
 
+  const useAtlas = uvAtlasScale < 0.999;
+
   const cacheKey = [
     windStrength.toFixed(2),
     windAxis,
@@ -61,19 +70,24 @@ export function createPixelForestMaterial({
     rimStrength.toFixed(2),
     cameraFadeDist.toFixed(2),
     fogScale.toFixed(2),
-    mossEdgeCutout ? 'me1' : 'me0'
+    mossEdgeCutout ? 'me1' : 'me0',
+    useAtlas ? `at${uvAtlasScale.toFixed(2)}` : 'at0'
   ].join('|');
 
-  mat.customProgramCacheKey = () => `pixel-forest-${cacheKey}`;
+  mat.customProgramCacheKey = () => `pixel-forest-v2-${cacheKey}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = forestUniforms.uTime;
+    shader.uniforms.uWindIntensity = forestUniforms.uWindIntensity;
+    shader.uniforms.uWindDir = forestUniforms.uWindDir;
     shader.uniforms.uSunDir = forestUniforms.uSunDir;
     shader.uniforms.uFogLowColor = forestUniforms.uFogLowColor;
     shader.uniforms.uFogHighColor = forestUniforms.uFogHighColor;
     shader.uniforms.uFogSunColor = forestUniforms.uFogSunColor;
     shader.uniforms.uFogNear = forestUniforms.uFogNear;
     shader.uniforms.uFogFar = forestUniforms.uFogFar;
+    shader.uniforms.uRimColor = forestUniforms.uRimColor;
+    shader.uniforms.uShadowTint = forestUniforms.uShadowTint;
 
     shader.uniforms.uWindStrength = { value: windStrength };
     shader.uniforms.uWindSpeed = { value: windSpeed };
@@ -85,6 +99,7 @@ export function createPixelForestMaterial({
     shader.uniforms.uCameraFadeDist = { value: cameraFadeDist };
     shader.uniforms.uFogScale = { value: fogScale };
     shader.uniforms.uMossEdgeCutout = { value: mossEdgeCutout ? 1.0 : 0.0 };
+    shader.uniforms.uAtlasScale = { value: uvAtlasScale };
 
     // --- Vertex Shader ---
     shader.vertexShader = shader.vertexShader
@@ -92,48 +107,97 @@ export function createPixelForestMaterial({
         '#include <common>',
         `#include <common>
         uniform float uTime;
+        uniform float uWindIntensity;
+        uniform vec2 uWindDir;
         uniform float uWindStrength;
         uniform float uWindSpeed;
         uniform float uWindMode;
+        uniform float uAtlasScale;
         ${mossEdgeCutout ? 'attribute float aMossEdge;' : ''}
+        ${useAtlas ? 'attribute vec2 aAtlasOffset;' : ''}
         varying float vMossEdge;
         varying vec3 vForestWorldPos;
-        varying vec3 vForestWorldNormal;`
+        varying vec3 vForestWorldNormal;
+        ${WIND_GLSL_HELPERS}`
+      )
+      .replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+        ${useAtlas ? '#ifdef USE_MAP\n  vMapUv = vMapUv * uAtlasScale + aAtlasOffset;\n#endif' : ''}`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vMossEdge = ${mossEdgeCutout ? 'aMossEdge' : '1.0'};
-        if (uWindStrength > 0.0001) {
+        vec3 forestWindDisp = vec3(0.0);
+        if (uWindStrength > 0.0001 && uWindIntensity > 0.0001) {
           vec4 wBase = vec4(transformed, 1.0);
+          #ifdef USE_BATCHING
+            wBase = batchingMatrix * wBase;
+          #endif
           #ifdef USE_INSTANCING
             wBase = instanceMatrix * wBase;
           #endif
           wBase = modelMatrix * wBase;
-          float weight = 0.0;
+
+          float localGust = sampleForestGust(wBase.xz, uTime, uWindDir, uWindIntensity);
+          vec2 windPerp = vec2(-uWindDir.y, uWindDir.x);
+          float phase = wBase.x * 0.42 + wBase.z * 0.35 + wBase.y * 0.24;
+
           if (uWindMode > 1.5) {
-            // Pinned cleanly at both ends (uv.x = 0 and 1), sways gracefully across hanging middle!
-            weight = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
+            // Heavy twisted woody lianas: pinned cleanly at both ends (uv.x = 0 and 1), dignified slow sway
+            float span = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
+            float weight = span * span;
+            float slowWave = sin(uTime * uWindSpeed * 0.62 + phase);
+            float push = (localGust * 0.65 + slowWave * (0.28 + localGust * 0.42));
+            float cross = cos(uTime * uWindSpeed * 0.48 + phase * 1.3) * (0.20 + localGust * 0.32);
+            vec2 xzDisp = (uWindDir * push + windPerp * cross) * uWindStrength * weight;
+            forestWindDisp = vec3(xzDisp.x, 0.0, xzDisp.y);
           } else if (uWindMode > 0.5) {
-            weight = clamp(1.0 - uv.y, 0.0, 1.0);
+            // Hanging ribbon ferns, aerial roots & trailing vines: traveling S-wave down the hanging strand
+            float hangT = clamp(1.0 - uv.y, 0.0, 1.0);
+            float weight = pow(hangT, 1.6);
+            float strandPhase = uTime * uWindSpeed * 1.18 + phase - hangT * 2.55;
+            float push = localGust * 0.88 + sin(strandPhase) * (0.34 + localGust * 0.64);
+            float cross = cos(strandPhase * 0.82 + 1.1) * (0.24 + localGust * 0.44);
+            float tipRipple = sin(uTime * uWindSpeed * 2.35 + phase * 1.9 - hangT * 4.2) * 0.14 * localGust;
+            vec2 xzDisp = (uWindDir * (push + tipRipple) + windPerp * cross) * uWindStrength * weight;
+            float liftY = min(0.14, abs(push) * 0.11 * uWindStrength * weight);
+            forestWindDisp = vec3(xzDisp.x, liftY, xzDisp.y);
           } else {
-            weight = clamp(uv.y, 0.0, 1.0);
+            // Arching ferns, nest rosettes & canopy foliage: directional lean + nodding droop + feathery tip flutter
+            float riseT = clamp(uv.y, 0.0, 1.0);
+            float weight = pow(riseT, 1.85);
+            float swayWave = sin(uTime * uWindSpeed * 1.08 + phase);
+            float lean = localGust * (0.82 + 0.32 * swayWave) + swayWave * 0.22 * uWindIntensity;
+            float cross = sin(uTime * uWindSpeed * 1.55 + phase * 1.42) * (0.20 + localGust * 0.38);
+            float flutter = sin(uTime * uWindSpeed * 3.1 + phase * 2.5 + uv.x * 3.4) * 0.16 * localGust;
+            vec2 xzDisp = (uWindDir * (lean + flutter) + windPerp * cross) * uWindStrength * weight;
+            float droopY = -abs(lean) * 0.20 * uWindStrength * weight;
+            forestWindDisp = vec3(xzDisp.x, droopY, xzDisp.y);
           }
-          weight = weight * weight;
-          float phase = wBase.x * 0.45 + wBase.z * 0.37 + wBase.y * 0.22;
-          float gust = sin(uTime * uWindSpeed + phase) + 0.45 * sin(uTime * uWindSpeed * 1.93 + phase * 1.7);
-          transformed.x += gust * uWindStrength * weight;
-          transformed.z += cos(uTime * uWindSpeed * 0.84 + phase * 1.3) * uWindStrength * 0.55 * weight;
         }`
       )
       .replace(
-        '#include <worldpos_vertex>',
-        `#include <worldpos_vertex>
-        vec4 forestWp = vec4(transformed, 1.0);
+        '#include <project_vertex>',
+        `vec4 forestWp = vec4( transformed, 1.0 );
+        #ifdef USE_BATCHING
+          forestWp = batchingMatrix * forestWp;
+        #endif
         #ifdef USE_INSTANCING
           forestWp = instanceMatrix * forestWp;
         #endif
         forestWp = modelMatrix * forestWp;
+        forestWp.xyz += forestWindDisp;
+        vec4 mvPosition = viewMatrix * forestWp;
+        gl_Position = projectionMatrix * mvPosition;`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        #if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0
+          worldPosition.xyz += forestWindDisp;
+        #endif
         vForestWorldPos = forestWp.xyz;
 
         vec3 forestWn = objectNormal;
@@ -149,12 +213,16 @@ export function createPixelForestMaterial({
         '#include <common>',
         `#include <common>
         uniform float uTime;
+        uniform float uWindIntensity;
+        uniform vec2 uWindDir;
         uniform vec3 uSunDir;
         uniform vec3 uFogLowColor;
         uniform vec3 uFogHighColor;
         uniform vec3 uFogSunColor;
         uniform float uFogNear;
         uniform float uFogFar;
+        uniform vec3 uRimColor;
+        uniform vec3 uShadowTint;
         uniform float uSubsurface;
         uniform float uDappleStrength;
         uniform float uCelSteps;
@@ -165,6 +233,7 @@ export function createPixelForestMaterial({
         varying float vMossEdge;
         varying vec3 vForestWorldPos;
         varying vec3 vForestWorldNormal;
+        ${WIND_GLSL_HELPERS}
 
         float bayer4x4(vec2 p) {
           vec2 c = mod(floor(p), 4.0);
@@ -182,8 +251,14 @@ export function createPixelForestMaterial({
         float canopyDapple(vec3 wp, float t) {
           // Project world position along sun direction onto canopy shadow plane
           vec2 proj = wp.xz - wp.y * (uSunDir.xz / max(0.25, uSunDir.y));
-          float swayX = sin(t * 0.42 + proj.y * 0.12) * 0.45;
-          float swayZ = cos(t * 0.35 + proj.x * 0.11) * 0.45;
+          float gust = sampleForestGust(proj, t, uWindDir, uWindIntensity);
+
+          // Tranquil breathing drift during hush + coherent canopy shadow shift during passing breeze!
+          float driftAmp = 0.16 + gust * 0.48;
+          vec2 gustPush = uWindDir * (gust * 0.52);
+          float shimmer = sin(t * 1.45 + proj.x * 0.58 - proj.y * 0.42) * gust * 0.16;
+          float swayX = sin(t * 0.42 + proj.y * 0.12) * driftAmp + gustPush.x + shimmer;
+          float swayZ = cos(t * 0.35 + proj.x * 0.11) * driftAmp + gustPush.y - shimmer * 0.7;
           vec2 p = proj + vec2(swayX, swayZ);
 
           // Main hero sunbeam shafts stay bright over the two fallen ancient trees & hollow
@@ -239,10 +314,10 @@ export function createPixelForestMaterial({
         float rim = pow(1.0 - saturate(dot(facingNormal, viewW)), 2.8);
         float topMask = smoothstep(-0.05, 0.45, facingNormal.y);
         float sunTop = saturate(dot(facingNormal, uSunDir) * 0.65 + 0.35) * topMask;
-        vec3 warmRim = vec3(1.05, 1.0, 0.6) * rim * sunTop * uRimStrength;
+        vec3 warmRim = uRimColor * rim * sunTop * uRimStrength;
 
-        // Subtle cool-teal depth lift in deep shadows so dark bark never crushes to flat black
-        vec3 shadowTint = vec3(0.025, 0.055, 0.052) * diffuseColor.rgb;
+        // Subtle depth lift in deep shadows so dark bark never crushes to flat black
+        vec3 shadowTint = uShadowTint * diffuseColor.rgb;
         vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + shadowTint + warmRim + totalEmissiveRadiance;`
       )
       .replace(

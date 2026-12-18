@@ -71,7 +71,8 @@ body {
   z-index: 12;
 }
 
-.camera-presets {
+.camera-presets,
+.time-presets {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -107,6 +108,34 @@ body {
   background: rgba(180, 232, 112, 0.24);
   border-color: rgba(212, 250, 146, 0.48);
   color: #f7ffe0;
+}
+
+.time-btn {
+  padding: 6px 10px;
+}
+
+.time-btn.active[data-time="dawn"] {
+  background: rgba(248, 210, 166, 0.24);
+  border-color: rgba(255, 224, 186, 0.5);
+  color: #fff4e4;
+}
+
+.time-btn.active[data-time="dusk"] {
+  background: rgba(242, 148, 84, 0.26);
+  border-color: rgba(255, 178, 110, 0.52);
+  color: #ffebd6;
+}
+
+.time-btn.active[data-time="night"] {
+  background: rgba(114, 188, 240, 0.24);
+  border-color: rgba(154, 214, 255, 0.5);
+  color: #e6f6ff;
+}
+
+.time-btn.active[data-time="midnight"] {
+  background: rgba(78, 214, 212, 0.22);
+  border-color: rgba(116, 244, 234, 0.48);
+  color: #dcfffb;
 }
 
 /* Collapsible Optics Controls Popover */
@@ -186,6 +215,23 @@ input[type="range"] {
   accent-color: #b7e565;
   height: 4px;
   cursor: pointer;
+  outline: none;
+}
+
+input[type="range"]:focus-visible {
+  box-shadow: 0 0 0 2px rgba(183, 229, 101, 0.48);
+  border-radius: 999px;
+}
+
+@media (max-width: 900px) {
+  .hud-dock {
+    max-width: calc(100vw - 20px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .hud-dock::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 @media (max-width: 720px) {
@@ -198,8 +244,6 @@ input[type="range"] {
   }
   .hud-dock {
     bottom: 14px;
-    max-width: calc(100vw - 20px);
-    overflow-x: auto;
   }
   .pill-btn {
     padding: 6px 9px;

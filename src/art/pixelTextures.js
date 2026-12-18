@@ -1006,6 +1006,99 @@ function generateLianaBarkTexture() {
   return toPixelTexture(canvas, { repeatX: 6, repeatY: 1 });
 }
 
+/**
+ * 2x2 Crisp Pixel-Art Fallen Woodland Leaf Sprite Atlas (64x64, 4 handcrafted 32x32 tiles)
+ * Faithful to the primordial forest palette: warm golden-ochre, tender olive-lime,
+ * aged cinnamon-russet, and pale honey-sage (zero jarring neon autumn reds).
+ */
+function generateFallenLeafAtlasTexture() {
+  const size = 64;
+  const { canvas, ctx } = makePixelCanvas(size, size);
+
+  const paintTile = (ox, oy, pal, shape) => {
+    const px = (lx, ly, col) => {
+      const x = Math.round(lx);
+      const y = Math.round(ly);
+      if (x < 2 || x >= 30 || y < 2 || y >= 30) return;
+      ctx.fillStyle = col;
+      ctx.fillRect(ox + x, oy + y, 1, 1);
+    };
+
+    // Tiny delicate petiole stem anchored near bottom (ly = 25..29)
+    for (let y = 25; y <= 29; y++) {
+      const lean = y > 27 ? 1 : 0;
+      px(15 + lean, y, pal[0]);
+      if (y <= 26) px(16, y, pal[1]);
+    }
+
+    const yTop = shape === 'slender' ? 2 : shape === 'tiny' ? 4 : 3;
+    const yBot = 25;
+
+    for (let y = yTop; y <= yBot; y++) {
+      const t = (yBot - y) / Math.max(1, yBot - yTop); // 0 base -> 1 tip
+      let halfW;
+      let centerShift = Math.sin(t * Math.PI * 1.15) * 1.2;
+
+      if (shape === 'pointed') {
+        // Bold readable ovate pointed woodland leaf (crisp pixel silhouette at pixelScale=3)
+        halfW = Math.sin(Math.pow(t, 0.68) * Math.PI) * 10.6;
+      } else if (shape === 'slender') {
+        // Graceful elongated canopy laurel leaf
+        halfW = Math.sin(Math.pow(t, 0.72) * Math.PI) * 7.2;
+        centerShift = Math.sin(t * Math.PI * 1.35) * 1.9;
+      } else if (shape === 'russet') {
+        // Broader weathered forest leaf with slight organic curl
+        halfW = Math.sin(Math.pow(t, 0.6) * Math.PI) * 11.2;
+        centerShift = -Math.sin(t * Math.PI) * 1.4;
+      } else {
+        // Delicate cordate / teardrop sprout leaf
+        halfW = Math.sin(Math.pow(t, 0.54) * Math.PI) * 9.0;
+        centerShift = Math.sin(t * Math.PI * 0.9) * 0.9;
+      }
+
+      const hw = Math.round(halfW);
+      const cx = Math.round(15.5 + centerShift);
+
+      for (let dx = -hw; dx <= hw; dx++) {
+        // Tiny charming organic notch on the weathered russet leaf
+        if (shape === 'russet' && y >= 12 && y <= 15 && dx >= hw - 2 && dx > 4) continue;
+
+        const nx = hw > 0 ? dx / hw : 0;
+        const distEdge = 1.0 - Math.abs(nx);
+        const isMidrib = dx === 0 && t > 0.06 && t < 0.86;
+        const vein = isMidrib
+          ? -0.14
+          : Math.sin((t * 8.5 - Math.abs(nx) * 2.8) * Math.PI) * 0.055;
+        const dither = ((dx + y) & 1) ? 0.032 : -0.032;
+
+        // Crisp dark 1px outer pixel rim on shadow edge for strong readability against misty background
+        const isShadowRim = dx === hw && t < 0.85;
+        const tone = isShadowRim
+          ? 0.08
+          : 0.22 +
+            t * 0.44 +
+            (dx < 0 ? 0.18 : -0.08) +
+            distEdge * 0.2 +
+            vein +
+            dither;
+        const idx = Math.max(0, Math.min(pal.length - 1, Math.floor(tone * pal.length)));
+        px(cx + dx, y, pal[idx]);
+      }
+    }
+  };
+
+  // Top-left (ox=0, oy=0 -> WebGL uv offset 0, 0.5): Warm sunlit golden-ochre pointed leaf
+  paintTile(0, 0, ['#4a2b12', '#7a4d1d', '#b27528', '#dfa038', '#f6cd5a', '#fff098'], 'pointed');
+  // Top-right (ox=32, oy=0 -> WebGL uv offset 0.5, 0.5): Fresh sunlit olive-lime slender canopy leaf
+  paintTile(32, 0, ['#23441d', '#3e7429', '#64a736', '#92cf48', '#c4ec65', '#ebff9a'], 'slender');
+  // Bottom-left (ox=0, oy=32 -> WebGL uv offset 0, 0): Aged cinnamon-russet broad leaf
+  paintTile(0, 32, ['#36190f', '#5c2e19', '#874523', '#b66430', '#da8844', '#f2b76e'], 'russet');
+  // Bottom-right (ox=32, oy=32 -> WebGL uv offset 0.5, 0): Pale honey-sage curled leaf
+  paintTile(32, 32, ['#3a5320', '#5e822d', '#8db53c', '#bddb52', '#e2f274', '#f8ffa8'], 'tiny');
+
+  return toPixelTexture(canvas, { clamp: true });
+}
+
 export function createForestTextures() {
   return {
     bark: generateBarkTexture(),
@@ -1022,6 +1115,7 @@ export function createForestTextures() {
     bracketFungus: generateBracketFungusTexture(),
     vineHeartLeaf: generateVineHeartLeafTexture(),
     lianaBark: generateLianaBarkTexture(),
+    fallenLeafAtlas: generateFallenLeafAtlasTexture(),
     leafGreen: generateBroadLeafTexture('green'),
     leafSunlit: generateBroadLeafTexture('sunlit'),
     leafCyan: generateBroadLeafTexture('cyan'),
