@@ -412,6 +412,8 @@ export function createLucasController(
   // =========================================================================
   // LIVE SURFACE LOCOMOTION, CHARGE & BALLISTIC JUMP STATE
   // =========================================================================
+  const surfacePos = new THREE.Vector3();
+  const surfaceUp = new THREE.Vector3(0, 1, 0);
   const currentPos = new THREE.Vector3();
   const currentQuat = new THREE.Quaternion();
   const currentUp = new THREE.Vector3(0, 1, 0);
@@ -508,6 +510,8 @@ export function createLucasController(
     }
 
     const pose = computeEightFootPose(basePoint, baseNormal, homeFwd, kind, _poseScratch);
+    surfacePos.copy(pose.pos);
+    surfaceUp.copy(pose.up);
     currentPos.copy(pose.pos);
     currentQuat.copy(pose.quat);
     currentUp.copy(pose.up);
@@ -859,40 +863,42 @@ export function createLucasController(
    *  3. Convex edge wrap-around probe + short world-down step-down (clamps politely at steep cliff drops)
    */
   function probeNextSurfaceStep(moveDir, stepDist, outHit) {
-    // Soft playable clearing boundary slide
-    _candidatePos.copy(currentPos).addScaledVector(moveDir, stepDist);
+    // Advance strictly from logical `surfacePos` (never from visually-lerped `currentPos`!)
+    // so steady-state crawl speed stays 100% frame-rate independent across 60Hz/120Hz/240Hz displays.
+    _candidatePos.copy(surfacePos).addScaledVector(moveDir, stepDist);
     if (!isInsideBounds(_candidatePos)) {
       _candidatePos.x = THREE.MathUtils.clamp(_candidatePos.x, bounds.minX, bounds.maxX);
       _candidatePos.z = THREE.MathUtils.clamp(_candidatePos.z, bounds.minZ, bounds.maxZ);
     }
 
-    // Probe 1: Forward wall / rising obstacle climb (triggers only when Lucas reaches base of wall/boulder/log)
-    _rayOrigin.copy(currentPos).addScaledVector(currentUp, 0.2 * scale);
+    // Probe 1: Forward wall / rising obstacle climb (triggers when touching base of wall/boulder/log)
+    _rayOrigin.copy(surfacePos).addScaledVector(surfaceUp, 0.18 * scale);
+    const wallReach = Math.max(stepDist * 1.45, 0.08 * scale);
     if (
-      surfaceCollider.raycast(_rayOrigin, moveDir, stepDist + 0.16 * scale, outHit) &&
+      surfaceCollider.raycast(_rayOrigin, moveDir, wallReach, outHit) &&
       outHit.normal.y > MAX_OVERHANG_NY
     ) {
       return true;
     }
 
     // Probe 2: Standard downward surface-normal grounding at candidate step
-    _rayOrigin.copy(_candidatePos).addScaledVector(currentUp, 0.48 * scale);
-    _rayDir.copy(currentUp).negate();
+    _rayOrigin.copy(_candidatePos).addScaledVector(surfaceUp, 0.48 * scale);
+    _rayDir.copy(surfaceUp).negate();
     if (
       surfaceCollider.raycast(_rayOrigin, _rayDir, 1.3 * scale, outHit) &&
       outHit.normal.y > MAX_OVERHANG_NY &&
-      outHit.normal.dot(currentUp) > 0.22
+      outHit.normal.dot(surfaceUp) > 0.22
     ) {
       return true;
     }
 
     // Probe 3A: Convex lip wrap-around (rolling gently over rounded log/boulder shoulders)
-    _rayOrigin.copy(_candidatePos).addScaledVector(currentUp, -0.16 * scale);
+    _rayOrigin.copy(_candidatePos).addScaledVector(surfaceUp, -0.16 * scale);
     _rayDir.copy(moveDir).negate();
     if (
       surfaceCollider.raycast(_rayOrigin, _rayDir, 0.56 * scale, outHit) &&
       outHit.normal.y > MAX_OVERHANG_NY &&
-      outHit.normal.dot(currentUp) > 0.14
+      outHit.normal.dot(surfaceUp) > 0.14
     ) {
       return true;
     }
@@ -971,6 +977,8 @@ export function createLucasController(
         }
       } else if (p < 0.84) {
         const landT = (p - 0.64) / 0.2;
+        surfacePos.copy(jumpState.landPose.pos);
+        surfaceUp.copy(jumpState.landPose.up);
         currentPos.copy(jumpState.landPose.pos);
         currentQuat.copy(jumpState.landPose.quat);
         currentUp.copy(jumpState.landPose.up);
@@ -1066,19 +1074,23 @@ export function createLucasController(
         if (probeNextSurfaceStep(moveDir, stepDist, _hit)) {
           currentSurfaceKind = _hit.kind;
           buildPoseFromPointNormal(_hit.point, _hit.normal, moveDir, _hit.kind, _poseScratch);
-          const posAlpha = 1.0 - Math.exp(-dt * 20.0);
-          const rotAlpha = 1.0 - Math.exp(-dt * 13.5);
-          currentPos.lerp(_poseScratch.pos, posAlpha);
+          // Commit 100% of displacement to logical surfacePos; smooth only visual currentPos/Quat
+          surfacePos.copy(_poseScratch.pos);
+          surfaceUp.copy(_poseScratch.up);
+          const posAlpha = 1.0 - Math.exp(-dt * 24.0);
+          const rotAlpha = 1.0 - Math.exp(-dt * 14.0);
+          currentPos.lerp(surfacePos, posAlpha);
           currentQuat.slerp(_poseScratch.quat, rotAlpha);
         } else {
           // At a steep cliff drop-off: turn smoothly in place toward input without tumbling off
-          buildPoseFromPointNormal(currentPos, currentUp, moveDir, currentSurfaceKind, _poseScratch);
+          buildPoseFromPointNormal(surfacePos, surfaceUp, moveDir, currentSurfaceKind, _poseScratch);
+          currentPos.lerp(surfacePos, 1.0 - Math.exp(-dt * 20.0));
           currentQuat.slerp(_poseScratch.quat, 1.0 - Math.exp(-dt * 13.5));
         }
 
         currentUp.copy(WORLD_UP).applyQuaternion(currentQuat).normalize();
         currentForward.set(0, 0, 1).applyQuaternion(currentQuat).normalize();
-        targetRestPos.copy(currentPos);
+        targetRestPos.copy(surfacePos);
         targetRestQuat.copy(currentQuat);
         needsFineGroundFit = true;
       }
@@ -1093,15 +1105,17 @@ export function createLucasController(
 
       if (needsFineGroundFit) {
         // Re-snap cleanly onto surface & fit 8 feet flush
-        _rayOrigin.copy(currentPos).addScaledVector(currentUp, 0.45 * scale);
-        _rayDir.copy(currentUp).negate();
+        _rayOrigin.copy(surfacePos).addScaledVector(surfaceUp, 0.45 * scale);
+        _rayDir.copy(surfaceUp).negate();
         if (surfaceCollider.raycast(_rayOrigin, _rayDir, 1.2 * scale, _hit)) {
           currentSurfaceKind = _hit.kind;
           const fine = computeEightFootPose(_hit.point, _hit.normal, currentForward, _hit.kind, _poseScratch);
+          surfacePos.copy(fine.pos);
+          surfaceUp.copy(fine.up);
           targetRestPos.copy(fine.pos);
           targetRestQuat.copy(fine.quat);
         } else {
-          targetRestPos.copy(currentPos);
+          targetRestPos.copy(surfacePos);
           targetRestQuat.copy(currentQuat);
         }
         needsFineGroundFit = false;
