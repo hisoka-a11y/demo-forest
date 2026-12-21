@@ -13,7 +13,7 @@ export function createCameraRig({
   cameraConfig,
   getFollowTarget,
   getDynamicPreset,
-  getWalkableMeshes,
+  surfaceCollider,
   getGroundHeight,
   onPresetChange
 }) {
@@ -47,7 +47,14 @@ export function createCameraRig({
   const _moveDelta = new THREE.Vector3();
   const _followTarget = new THREE.Vector3();
   const _followDelta = new THREE.Vector3();
-  const _springRaycaster = new THREE.Raycaster();
+  const _springHit = {
+    point: new THREE.Vector3(),
+    normal: new THREE.Vector3(),
+    distance: 0,
+    faceIndex: -1,
+    kind: 0,
+    kindName: 'log'
+  };
   const _springDir = new THREE.Vector3();
   const _springDesired = new THREE.Vector3();
 
@@ -110,24 +117,22 @@ export function createCameraRig({
       if (t >= 1) activeTransition = null;
     } else if (followEnabled && getFollowTarget) {
       getFollowTarget(_followTarget);
-      const followAlpha = 1.0 - Math.exp(-dt * 7.5);
+      const followAlpha = 1.0 - Math.exp(-dt * 10.5);
       _followDelta.subVectors(_followTarget, controls.target).multiplyScalar(followAlpha);
       controls.target.add(_followDelta);
       camera.position.add(_followDelta);
 
-      // Gentle spring-arm clearance: prevents camera from clipping inside fallen trunk bark or forest floor
+      // BVH spring-arm clearance: prevents camera from clipping inside trunks, mossy boulders, or forest floor
       if (!userInteracting) {
         _springDir.subVectors(camera.position, _followTarget);
         const camDist = _springDir.length();
-        const walkable = getWalkableMeshes ? getWalkableMeshes() : null;
-        if (camDist > 0.6 && walkable && walkable.length > 0) {
+        if (camDist > 0.6 && surfaceCollider) {
           _springDir.divideScalar(camDist);
-          _springRaycaster.set(_followTarget, _springDir);
-          _springRaycaster.near = 0.25;
-          _springRaycaster.far = camDist;
-          const hits = _springRaycaster.intersectObjects(walkable, false);
-          if (hits.length > 0 && hits[0].distance < camDist - 0.18) {
-            const safeDist = Math.max(2.15, hits[0].distance - 0.35);
+          if (
+            surfaceCollider.cameraRaycast(_followTarget, _springDir, camDist, _springHit) &&
+            _springHit.distance < camDist - 0.18
+          ) {
+            const safeDist = Math.max(2.15, _springHit.distance - 0.35);
             _springDesired.copy(_followTarget).addScaledVector(_springDir, safeDist);
             _springDesired.y += 0.42;
             camera.position.lerp(_springDesired, 1.0 - Math.exp(-dt * 6.0));

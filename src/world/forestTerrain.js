@@ -166,6 +166,8 @@ export function createForestTerrain(textures) {
   rockInst.instanceMatrix.needsUpdate = true;
   if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
   group.add(rockInst);
+  group.userData.terrainMesh = terrainMesh;
+  group.userData.boulderInst = rockInst;
 
   return group;
 }

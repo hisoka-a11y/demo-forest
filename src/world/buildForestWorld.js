@@ -7,6 +7,7 @@ import { createLogFerns } from './logFerns.js';
 import { createLogFungiAndVines } from './logFungiAndVines.js';
 import { createForestCanopyAndFlora, createForestSkyDome } from './forestCanopy.js';
 import { createFallingLeaves } from './fallingLeaves.js';
+import { createForestSurfaceCollider } from './surfaceCollider.js';
 import { createLucasController } from './lucasController.js';
 
 /**
@@ -79,8 +80,36 @@ export function buildForestWorld(levelConfig) {
   const fallingLeaves = createFallingLeaves(textures, fallenTrees);
   worldScene.add(fallingLeaves.group);
 
-  // Protagonist Jumping Spider Lucas V3
-  const lucasCtrl = createLucasController(fallenTrees, levelConfig.lucasHome);
+  // Unified BVH surface collision proxy (fallen logs, moss, exposed roots, forest floor, boulders, shelf fungi)
+  const surfaceCollider = createForestSurfaceCollider({
+    fallenTrees,
+    terrainGroup: terrain,
+    fungiGroup: logFungiAndVines,
+    playableBounds: levelConfig.playableBounds
+  });
+
+  // Resolve exact world-space home perch atop Upper Log so noon baseline framing stays identical
+  const homeCfg = levelConfig.lucasHome;
+  const homeSample = fallenTrees.sampleExactTrunkPoint(
+    fallenTrees.upperCurve,
+    fallenTrees.upperRadius,
+    homeCfg.t,
+    Math.PI * 0.5 + homeCfg.dTheta,
+    fallenTrees.upperTrunkOpts,
+    fallenTrees.upperMossConfig
+  );
+  const spawnPos = (homeSample.moss.coverage > 0.16 ? homeSample.mossPos : homeSample.barkPos).clone();
+  const spawnUp = homeSample.normal.clone().normalize();
+
+  // Protagonist Jumping Spider Lucas V3 (general BVH surface crawling + ballistic jump)
+  const lucasCtrl = createLucasController(surfaceCollider, {
+    spawnPos,
+    spawnUp,
+    spawnYaw: homeCfg.yaw,
+    scale: homeCfg.scale,
+    variant: homeCfg.variant,
+    action: homeCfg.action
+  });
   worldScene.add(lucasCtrl.group);
 
   return {
@@ -101,6 +130,7 @@ export function buildForestWorld(levelConfig) {
     logFungiAndVines,
     canopyAndFlora,
     fallingLeaves,
+    surfaceCollider,
     lucasCtrl
   };
 }

@@ -21,12 +21,12 @@ export const LEVEL_CONFIG = {
       maxPolarAngle: 1.38
     },
     panBounds: {
-      minX: -15.0,
-      maxX: 11.5,
-      minY: -0.8,
-      maxY: 8.4,
-      minZ: -6.5,
-      maxZ: 7.5
+      minX: -16.0,
+      maxX: 14.0,
+      minY: -4.2,
+      maxY: 9.2,
+      minZ: -10.5,
+      maxZ: 12.5
     },
     transitionDuration: 1.15,
     panSpeedUnitsPerSec: 5.5,
@@ -92,6 +92,13 @@ export const LEVEL_CONFIG = {
     sporeCount: 260,
     tiltStrength: 0.38,
     baseHoursPerSec: 24 / 96 // 1.0x = 96s per full 24h cycle
+  },
+
+  playableBounds: {
+    minX: -15.5,
+    maxX: 13.5,
+    minZ: -9.5,
+    maxZ: 11.5
   },
 
   lucasHome: {

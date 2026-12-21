@@ -40,7 +40,7 @@ const settings = createSettingsStore(DEFAULT_SETTINGS);
 // 2. WORLD, ATMOSPHERE OVERLAY, AUDIO & PIXEL-DOF PIPELINE
 // =========================================================================
 const world = buildForestWorld(LEVEL_CONFIG);
-const { worldScene, lights, skyDome, fallenTrees, logFungiAndVines, fallingLeaves, lucasCtrl } = world;
+const { worldScene, lights, skyDome, logFungiAndVines, fallingLeaves, surfaceCollider, lucasCtrl } = world;
 const spiderLucas = lucasCtrl.spider;
 
 const overlayScene = new THREE.Scene();
@@ -93,7 +93,7 @@ const cameraRig = createCameraRig({
   cameraConfig: LEVEL_CONFIG.camera,
   getFollowTarget: (out) => lucasCtrl.getLookTarget(out),
   getDynamicPreset: (key) => (key === 'lucas' ? lucasCtrl.getCloseupCameraPose() : null),
-  getWalkableMeshes: () => fallenTrees.walkableMeshes,
+  surfaceCollider,
   getGroundHeight: getForestGroundHeight,
   onPresetChange: (key) => hud?.setActivePreset(key)
 });
@@ -214,7 +214,8 @@ if (import.meta.env.DEV) {
     beginCharge: () => lucasCtrl.beginJumpCharge(),
     releaseCharge: () => lucasCtrl.releaseJumpCharge(),
     jump: () => lucasCtrl.triggerJump(),
-    getState: () => lucasCtrl.getState()
+    getState: () => lucasCtrl.getState(),
+    colliderStats: surfaceCollider.stats
   };
   window.forestTime = {
     selectPreset: (key, opts) => timeDirector.selectPreset(key, { ...opts, elapsed: clock.elapsedTime }),

@@ -510,6 +510,7 @@ export function createLogFungiAndVines(textures, fallenTrees) {
   bracketInst.instanceMatrix.needsUpdate = true;
   if (bracketInst.instanceColor) bracketInst.instanceColor.needsUpdate = true;
   group.add(bracketInst);
+  group.userData.bracketInst = bracketInst;
 
   // =========================================================================
   // 3. TWO HIDDEN MICRO-SURPRISE MINI UMBRELLA MUSHROOM CLUSTERS (MYCENA)

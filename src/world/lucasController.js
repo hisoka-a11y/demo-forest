@@ -2,23 +2,14 @@ import * as THREE from 'three';
 import { createJumpingSpider } from '../entities/jumping-spider/index.js';
 import { REST_FOOT_TARGETS } from '../entities/jumping-spider/animations.js';
 import { makePixelCanvas, toPixelTexture } from '../art/pixelCanvas.js';
+import { SURFACE_KINDS, SURFACE_KIND_NAMES } from './surfaceCollider.js';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
-
-const LOG_LIMITS = {
-  upper: {
-    tMin: 0.11,
-    tMax: 0.85,
-    thetaMin: Math.PI * 0.5 - 1.48,
-    thetaMax: Math.PI * 0.5 + 1.25
-  },
-  lower: {
-    tMin: 0.10,
-    tMax: 0.89,
-    thetaMin: Math.PI * 0.5 - 1.42,
-    thetaMax: Math.PI * 0.5 + 1.32
-  }
-};
+const WORLD_DOWN = new THREE.Vector3(0, -1, 0);
+const MAX_OVERHANG_NY = -0.22; // Allows vertical 90deg bark/boulder walls & gentle overhang shoulders without inverting upside-down
+const JUMP_GRAVITY = 16.0;
+const TRAJ_MAX_STEPS = 28;
+const TRAJ_STEP_DT = 0.065;
 
 function smoothStep01(x) {
   const t = THREE.MathUtils.clamp(x, 0, 1);
@@ -32,10 +23,6 @@ function wrapAngle(a) {
   return out;
 }
 
-/**
- * Generates a subtle 32x32 pixel-dithered dark moss contact shadow texture
- * so Lucas stays readable against bright mossy terraces and shows height during leaps.
- */
 function createContactShadowTexture() {
   const size = 32;
   const { canvas, ctx } = makePixelCanvas(size, size);
@@ -48,7 +35,7 @@ function createContactShadowTexture() {
       const dx = (x + 0.5 - half) / (half * 0.92);
       const dy = (y + 0.5 - half) / (half * 0.86);
       const r = Math.hypot(dx, dy);
-      const bayer = (((x & 1) * 2 + (y & 1)) * 0.05) - 0.075;
+      const bayer = ((x & 1) * 2 + (y & 1)) * 0.05 - 0.075;
       const falloff = THREE.MathUtils.clamp(1.0 - (r + bayer), 0, 1);
       const alpha = Math.pow(falloff, 1.55);
 
@@ -63,91 +50,81 @@ function createContactShadowTexture() {
   return toPixelTexture(canvas, { clamp: true });
 }
 
+function settleOffsetForKind(kind) {
+  return kind === SURFACE_KINDS.MOSS ? -0.008 : -0.004;
+}
+
+function dustColorForKind(kind, nightFactor, outColor) {
+  if (kind === SURFACE_KINDS.LOG) {
+    outColor.setRGB(
+      THREE.MathUtils.lerp(0.76, 0.54, nightFactor),
+      THREE.MathUtils.lerp(0.56, 0.64, nightFactor),
+      THREE.MathUtils.lerp(0.36, 0.68, nightFactor)
+    );
+  } else if (kind === SURFACE_KINDS.BOULDER) {
+    outColor.setRGB(
+      THREE.MathUtils.lerp(0.68, 0.52, nightFactor),
+      THREE.MathUtils.lerp(0.76, 0.78, nightFactor),
+      THREE.MathUtils.lerp(0.64, 0.82, nightFactor)
+    );
+  } else if (kind === SURFACE_KINDS.FUNGUS) {
+    outColor.setRGB(
+      THREE.MathUtils.lerp(0.92, 0.68, nightFactor),
+      THREE.MathUtils.lerp(0.88, 0.94, nightFactor),
+      THREE.MathUtils.lerp(0.72, 0.92, nightFactor)
+    );
+  } else {
+    // Moss & mossy forest floor
+    outColor.setRGB(
+      THREE.MathUtils.lerp(0.76, 0.52, nightFactor),
+      THREE.MathUtils.lerp(0.92, 0.9, nightFactor),
+      THREE.MathUtils.lerp(0.52, 0.86, nightFactor)
+    );
+  }
+  return outColor;
+}
+
 /**
- * Dual-log surface crawling & pounce controller for Jumping Spider Lucas V3.
+ * General BVH 3D surface-crawling and ballistic trajectory-swept pounce controller
+ * for Jumping Spider Lucas V3.
  *
- * Locomotion is parameterized in cylindrical coordinates `(logId, t, theta)` on
- * `upper` and `lower` fallen trunks, raycasting strictly against `fallenTrees.walkableMeshes`
- * with pre-allocated scratch vectors on the hot path.
- *
- * Controls:
- * - WASD (`KeyW/A/S/D`): camera-relative continuous crawl (or in-place aim steering while charging Space).
- * - Space short tap (< 0.16s): snappy hop (~0.10s takeoff wind-up).
- * - Space hold (>= 0.16s): crouch charge with live pixel parabolic arc & landing ring preview
- *   (highlights gold/cyan when locked onto the opposite log across the canyon); release to launch.
+ * Completely decoupled from specific log curves: Lucas traverses any surface baked
+ * into `surfaceCollider` (fallen logs, moss mantles, exposed roots, forest terrain,
+ * mossy boulders, and stepped shelf fungi) with collision-safe ballistic jumps.
  */
 export function createLucasController(
-  fallenTrees,
+  surfaceCollider,
   {
-    logId = 'upper',
-    t = 0.675,
-    dTheta = -0.08,
-    yaw = 0.15,
+    spawnPos = new THREE.Vector3(0, 5, 0),
+    spawnUp = new THREE.Vector3(0, 1, 0),
+    spawnYaw = 0.15,
     scale = 0.72,
     variant = 'orange',
     action = 'idle'
   } = {}
 ) {
   const spider = createJumpingSpider({ variant, action, scale });
+  const bounds = surfaceCollider.playableBounds;
 
   const HOME = {
-    logId,
-    t,
-    theta: Math.PI * 0.5 + dTheta,
-    yaw,
+    pos: spawnPos.clone(),
+    up: spawnUp.clone().normalize(),
+    yaw: spawnYaw,
     variant,
     action
   };
 
-  fallenTrees.group.updateMatrixWorld(true);
-  const walkableTargets =
-    Array.isArray(fallenTrees.walkableMeshes) && fallenTrees.walkableMeshes.length > 0
-      ? fallenTrees.walkableMeshes
-      : [fallenTrees.group];
-  const raycastRecursive = walkableTargets.length === 1 && walkableTargets[0] === fallenTrees.group;
-
-  const logLengths = {
-    upper: fallenTrees.upperCurve.getLength(),
-    lower: fallenTrees.lowerCurve.getLength()
-  };
-
-  const LOG_SPECS = {
-    upper: {
-      curve: fallenTrees.upperCurve,
-      radiusFn: fallenTrees.upperRadius,
-      trunkOpts: fallenTrees.upperTrunkOpts,
-      mossConfig: fallenTrees.upperMossConfig,
-      length: logLengths.upper,
-      limits: LOG_LIMITS.upper
-    },
-    lower: {
-      curve: fallenTrees.lowerCurve,
-      radiusFn: fallenTrees.lowerRadius,
-      trunkOpts: fallenTrees.lowerTrunkOpts,
-      mossConfig: fallenTrees.lowerMossConfig,
-      length: logLengths.lower,
-      limits: LOG_LIMITS.lower
-    }
-  };
-
-  function getLogSpec(id) {
-    return id === 'lower' ? LOG_SPECS.lower : LOG_SPECS.upper;
-  }
-
   // =========================================================================
-  // PRE-ALLOCATED SCRATCH OBJECTS (ZERO PER-FRAME ALLOCATION ON HOT PATH)
+  // PRE-ALLOCATED SCRATCH OBJECTS (ZERO HOT-PATH ALLOCATION)
   // =========================================================================
-  function createFrameStruct() {
+  function createHitStruct() {
     return {
-      t: 0,
-      theta: 0,
-      pos: new THREE.Vector3(),
-      normal: new THREE.Vector3(),
-      tangent: new THREE.Vector3(),
-      circTangent: new THREE.Vector3(),
-      radius: 1,
-      length: 1,
-      mossCoverage: 0
+      point: new THREE.Vector3(),
+      normal: new THREE.Vector3(0, 1, 0),
+      distance: 0,
+      faceIndex: -1,
+      kind: SURFACE_KINDS.MOSS,
+      kindName: 'moss'
     };
   }
 
@@ -157,27 +134,18 @@ export function createLucasController(
       quat: new THREE.Quaternion(),
       up: new THREE.Vector3(0, 1, 0),
       forward: new THREE.Vector3(0, 0, 1),
-      right: new THREE.Vector3(1, 0, 0)
+      right: new THREE.Vector3(1, 0, 0),
+      kind: SURFACE_KINDS.MOSS
     };
   }
 
-  function copyPoseStruct(out, src) {
-    out.pos.copy(src.pos);
-    out.quat.copy(src.quat);
-    out.up.copy(src.up);
-    out.forward.copy(src.forward);
-    out.right.copy(src.right);
-    return out;
-  }
-
-  const _frameScratch = createFrameStruct();
-  const _frameScan = createFrameStruct();
+  const _hit = createHitStruct();
+  const _hitShadow = createHitStruct();
+  const _hitFoot = createHitStruct();
+  const _hitSweep = createHitStruct();
   const _poseScratch = createPoseStruct();
   const _previewPose = createPoseStruct();
 
-  const raycaster = new THREE.Raycaster();
-  const _rayOrigin = new THREE.Vector3();
-  const _rayDir = new THREE.Vector3();
   const _basisMat = new THREE.Matrix4();
   const _up0 = new THREE.Vector3();
   const _fwd0 = new THREE.Vector3();
@@ -185,7 +153,11 @@ export function createLucasController(
   const _quat0 = new THREE.Quaternion();
   const _footOffset = new THREE.Vector3();
   const _footWorld = new THREE.Vector3();
-  const _hits = Array.from({ length: 8 }, () => new THREE.Vector3());
+  const _footDelta = new THREE.Vector3();
+  const _rayOrigin = new THREE.Vector3();
+  const _rayDir = new THREE.Vector3();
+  const _footHits = Array.from({ length: 8 }, () => new THREE.Vector3());
+  const _footValid = new Uint8Array(8);
   const _leftAvg = new THREE.Vector3();
   const _rightAvg = new THREE.Vector3();
   const _frontAvg = new THREE.Vector3();
@@ -196,140 +168,114 @@ export function createLucasController(
   const _fitFwd = new THREE.Vector3();
   const _fitRight = new THREE.Vector3();
   const _centroid = new THREE.Vector3();
-  const _fwdFlat = new THREE.Vector3();
-  const _crossFwd = new THREE.Vector3();
 
-  function sampleLogFrame(id, tVal, thetaVal, out = _frameScratch) {
-    const spec = getLogSpec(id);
-    const clampedT = THREE.MathUtils.clamp(tVal, spec.limits.tMin, spec.limits.tMax);
-    const clampedTheta = THREE.MathUtils.clamp(thetaVal, spec.limits.thetaMin, spec.limits.thetaMax);
-    const s = fallenTrees.sampleExactTrunkPoint(
-      spec.curve,
-      spec.radiusFn,
-      clampedT,
-      clampedTheta,
-      spec.trunkOpts,
-      spec.mossConfig
-    );
+  // Trajectory waypoint buffers (preview & active jump each own a fixed 32-point pool)
+  const _previewPoints = Array.from({ length: TRAJ_MAX_STEPS + 4 }, () => new THREE.Vector3());
+  const _jumpPoints = Array.from({ length: TRAJ_MAX_STEPS + 4 }, () => new THREE.Vector3());
+  const _sweepStart = new THREE.Vector3();
+  const _sweepVel = new THREE.Vector3();
+  const _sweepPrev = new THREE.Vector3();
+  const _sweepNext = new THREE.Vector3();
+  const _launchDir = new THREE.Vector3();
+  const _samplePt = new THREE.Vector3();
 
-    // Exact circumferential derivative of dir = side * cos(theta) + localUp * sin(theta)
-    out.circTangent
-      .set(0, 0, 0)
-      .addScaledVector(s.side, -Math.sin(clampedTheta))
-      .addScaledVector(s.localUp, Math.cos(clampedTheta))
-      .normalize();
-
-    out.t = clampedT;
-    out.theta = clampedTheta;
-    out.pos.copy(s.moss.coverage > 0.16 ? s.mossPos : s.barkPos);
-    out.normal.copy(s.normal).normalize();
-    out.tangent.copy(s.tangent).normalize();
-    out.radius = spec.radiusFn(clampedT);
-    out.length = spec.length;
-    out.mossCoverage = s.moss.coverage;
-    return out;
-  }
-
-  /**
-   * Computes grounded position and tangent-plane orientation on the walkable bark/moss meshes.
-   * Uses a single ray while crawling and an 8-foot plane fit at rest and jump landings.
-   */
-  function computeGroundedPose(id, tVal, thetaVal, worldForwardHint, useEightFeet = true, out = _poseScratch) {
-    const f = sampleLogFrame(id, tVal, thetaVal, _frameScratch);
-    _up0.copy(f.normal);
-
-    _fwd0.copy(worldForwardHint).addScaledVector(_up0, -worldForwardHint.dot(_up0));
+  function buildPoseFromPointNormal(point, normal, forwardHint, kind, out) {
+    _up0.copy(normal).normalize();
+    _fwd0.copy(forwardHint).addScaledVector(_up0, -forwardHint.dot(_up0));
     if (_fwd0.lengthSq() < 0.0001) {
-      _fwd0.copy(f.tangent);
+      // Pick arbitrary stable tangent perpendicular to _up0
+      if (Math.abs(_up0.y) < 0.9) _fwd0.set(0, 1, 0).addScaledVector(_up0, -_up0.y).normalize();
+      else _fwd0.set(0, 0, 1).addScaledVector(_up0, -_up0.z).normalize();
     } else {
       _fwd0.normalize();
     }
     _right0.crossVectors(_up0, _fwd0).normalize();
     _fwd0.crossVectors(_right0, _up0).normalize();
 
-    // Negative offset settles tiny paw tips slightly into velvet moss (>0.2 coverage) or bark grain
-    const settle = f.mossCoverage > 0.2 ? -0.008 : -0.004;
+    out.pos.copy(point).addScaledVector(_up0, settleOffsetForKind(kind));
+    out.quat.setFromRotationMatrix(_basisMat.makeBasis(_right0, _up0, _fwd0));
+    out.up.copy(_up0);
+    out.forward.copy(_fwd0);
+    out.right.copy(_right0);
+    out.kind = kind;
+    return out;
+  }
 
-    if (!useEightFeet) {
-      _rayOrigin.copy(f.pos).addScaledVector(_up0, 0.85);
-      _rayDir.copy(_up0).negate();
-      raycaster.set(_rayOrigin, _rayDir);
-      const res = raycaster.intersectObjects(walkableTargets, raycastRecursive);
-      if (res.length > 0) out.pos.copy(res[0].point);
-      else out.pos.copy(f.pos);
-      out.pos.addScaledVector(_up0, settle);
-
-      out.quat.setFromRotationMatrix(_basisMat.makeBasis(_right0, _up0, _fwd0));
-      out.up.copy(_up0);
-      out.forward.copy(_fwd0);
-      out.right.copy(_right0);
-      return out;
-    }
-
-    _quat0.setFromRotationMatrix(_basisMat.makeBasis(_right0, _up0, _fwd0));
+  /**
+   * Computes a millimeter-flush 8-foot tangent plane fit on ANY BVH surface at rest/landing.
+   * Ignores individual foot rays that drop off thin edges (e.g. bracket fungus lips) so
+   * overhanging paws never tilt Lucas's body wildly downward.
+   */
+  function computeEightFootPose(centerPos, approxNormal, forwardHint, surfaceKind, out = _poseScratch) {
+    buildPoseFromPointNormal(centerPos, approxNormal, forwardHint, surfaceKind, out);
+    _up0.copy(out.up);
+    _quat0.copy(out.quat);
     _rayDir.copy(_up0).negate();
-    let hitCount = 0;
+
+    const maxFootDelta = 0.38 * scale;
+    let validCount = 0;
 
     for (let i = 0; i < REST_FOOT_TARGETS.length; i++) {
       const foot = REST_FOOT_TARGETS[i];
       _footOffset.set(foot.x * scale, 0, foot.z * scale).applyQuaternion(_quat0);
-      _footWorld.copy(f.pos).add(_footOffset);
-      _rayOrigin.copy(_footWorld).addScaledVector(_up0, 1.0);
-      raycaster.set(_rayOrigin, _rayDir);
-      const res = raycaster.intersectObjects(walkableTargets, raycastRecursive);
-      if (res.length > 0) {
-        _hits[hitCount].copy(res[0].point);
-        hitCount++;
+      _footWorld.copy(centerPos).add(_footOffset);
+      _rayOrigin.copy(_footWorld).addScaledVector(_up0, 0.55 * scale);
+
+      if (surfaceCollider.raycast(_rayOrigin, _rayDir, 1.15 * scale, _hitFoot)) {
+        const perpDelta = Math.abs(_footDelta.subVectors(_hitFoot.point, centerPos).dot(_up0));
+        if (perpDelta <= maxFootDelta && _hitFoot.normal.dot(_up0) > 0.25) {
+          _footHits[i].copy(_hitFoot.point);
+          _footValid[i] = 1;
+          validCount++;
+          continue;
+        }
       }
+      _footValid[i] = 0;
     }
 
-    if (hitCount === 8) {
-      _leftAvg.copy(_hits[0]).add(_hits[2]).add(_hits[4]).add(_hits[6]).multiplyScalar(0.25);
-      _rightAvg.copy(_hits[1]).add(_hits[3]).add(_hits[5]).add(_hits[7]).multiplyScalar(0.25);
-      _frontAvg.copy(_hits[0]).add(_hits[1]).add(_hits[2]).add(_hits[3]).multiplyScalar(0.25);
-      _backAvg.copy(_hits[4]).add(_hits[5]).add(_hits[6]).add(_hits[7]).multiplyScalar(0.25);
+    if (validCount === 8) {
+      _leftAvg.copy(_footHits[0]).add(_footHits[2]).add(_footHits[4]).add(_footHits[6]).multiplyScalar(0.25);
+      _rightAvg.copy(_footHits[1]).add(_footHits[3]).add(_footHits[5]).add(_footHits[7]).multiplyScalar(0.25);
+      _frontAvg.copy(_footHits[0]).add(_footHits[1]).add(_footHits[2]).add(_footHits[3]).multiplyScalar(0.25);
+      _backAvg.copy(_footHits[4]).add(_footHits[5]).add(_footHits[6]).add(_footHits[7]).multiplyScalar(0.25);
 
       _vRight.subVectors(_rightAvg, _leftAvg).normalize();
       _vFwd.subVectors(_frontAvg, _backAvg).normalize();
       _fitUp.crossVectors(_vFwd, _vRight).normalize();
       if (_fitUp.dot(_up0) < 0) _fitUp.negate();
 
-      _fitFwd.copy(worldForwardHint).addScaledVector(_fitUp, -worldForwardHint.dot(_fitUp));
-      if (_fitFwd.lengthSq() < 0.0001) _fitFwd.copy(f.tangent);
-      else _fitFwd.normalize();
-      _fitRight.crossVectors(_fitUp, _fitFwd).normalize();
-      _fitFwd.crossVectors(_fitRight, _fitUp).normalize();
+      // Guard against overly jagged normal jumps on narrow stepped fungi
+      if (_fitUp.dot(_up0) > 0.65) {
+        _centroid.set(0, 0, 0);
+        for (let i = 0; i < 8; i++) _centroid.add(_footHits[i]);
+        _centroid.multiplyScalar(1 / 8);
 
-      _centroid.set(0, 0, 0);
-      for (let i = 0; i < 8; i++) _centroid.add(_hits[i]);
-      _centroid.multiplyScalar(1 / 8);
-      _centroid.addScaledVector(_fitUp, settle);
+        _fitFwd.copy(forwardHint).addScaledVector(_fitUp, -forwardHint.dot(_fitUp));
+        if (_fitFwd.lengthSq() < 0.0001) _fitFwd.copy(out.forward);
+        else _fitFwd.normalize();
+        _fitRight.crossVectors(_fitUp, _fitFwd).normalize();
+        _fitFwd.crossVectors(_fitRight, _fitUp).normalize();
 
-      out.pos.copy(_centroid);
-      out.quat.setFromRotationMatrix(_basisMat.makeBasis(_fitRight, _fitUp, _fitFwd));
-      out.up.copy(_fitUp);
-      out.forward.copy(_fitFwd);
-      out.right.copy(_fitRight);
-      return out;
+        out.pos.copy(_centroid).addScaledVector(_fitUp, settleOffsetForKind(surfaceKind));
+        out.quat.setFromRotationMatrix(_basisMat.makeBasis(_fitRight, _fitUp, _fitFwd));
+        out.up.copy(_fitUp);
+        out.forward.copy(_fitFwd);
+        out.right.copy(_fitRight);
+        out.kind = surfaceKind;
+      }
     }
 
-    out.pos.copy(f.pos);
-    out.quat.setFromRotationMatrix(_basisMat.makeBasis(_right0, _up0, _fwd0));
-    out.up.copy(_up0);
-    out.forward.copy(_fwd0);
-    out.right.copy(_right0);
     return out;
   }
 
   // =========================================================================
   // VISUAL ATTACHMENTS: CONTACT SHADOW, NOCTURNAL FILL, DRAGLINE SILK,
-  // PARABOLIC JUMP PREVIEW ARC & LANDING DUST PUFF
+  // BALLISTIC PREVIEW ARC & LANDING DUST PUFF
   // =========================================================================
   const rootGroup = new THREE.Group();
   rootGroup.name = 'LucasWorldContainer';
   rootGroup.add(spider.group);
 
-  // 1. Soft pixel-dithered contact blob shadow underneath Lucas
   const contactShadowTex = createContactShadowTexture();
   const contactShadowGeo = new THREE.PlaneGeometry(1.16 * scale, 1.06 * scale);
   contactShadowGeo.rotateX(-Math.PI / 2);
@@ -347,12 +293,10 @@ export function createLucasController(
   contactShadowMesh.name = 'LucasContactShadow';
   rootGroup.add(contactShadowMesh);
 
-  // 2. Subtle nocturnal readability fill light (0.0 by day, gentle cool rim-fill at night/midnight)
   const nightReadabilityLight = new THREE.PointLight('#b4eeff', 0.0, 2.8, 1.75);
   nightReadabilityLight.name = 'LucasNightReadabilityLight';
   rootGroup.add(nightReadabilityLight);
 
-  // 3. World-space leap dragline silk (radius >= 0.012 stays continuous at 1/3 pixel scale)
   const worldSilkGeo = new THREE.CylinderGeometry(0.012, 0.012, 1.0, 5, 1);
   worldSilkGeo.translate(0, 0.5, 0);
   const worldSilkMat = new THREE.MeshBasicMaterial({
@@ -366,7 +310,6 @@ export function createLucasController(
   worldSilkMesh.name = 'LucasLeapDraglineSilk';
   rootGroup.add(worldSilkMesh);
 
-  // 4. Charged-jump parabolic arc dots + landing ring preview
   const ARC_DOT_COUNT = 14;
   const arcGroup = new THREE.Group();
   arcGroup.visible = false;
@@ -399,7 +342,6 @@ export function createLucasController(
   arcGroup.add(landingRingMesh);
   rootGroup.add(arcGroup);
 
-  // 5. Pooled landing dust puff motes (zero runtime allocation)
   const DUST_COUNT = 6;
   const dustGeo = new THREE.BoxGeometry(0.058, 0.058, 0.058);
   const dustMat = new THREE.MeshBasicMaterial({
@@ -422,12 +364,8 @@ export function createLucasController(
     });
   }
 
-  function spawnLandingDust(pos, up, forward, right, nightFactor) {
-    dustMat.color.setRGB(
-      THREE.MathUtils.lerp(0.82, 0.56, nightFactor),
-      THREE.MathUtils.lerp(0.92, 0.92, nightFactor),
-      THREE.MathUtils.lerp(0.58, 0.88, nightFactor)
-    );
+  function spawnLandingDust(pos, up, forward, right, surfaceKind, nightFactor) {
+    dustColorForKind(surfaceKind, nightFactor, dustMat.color);
     for (let i = 0; i < DUST_COUNT; i++) {
       const p = dustParticles[i];
       const ang = (i / DUST_COUNT) * Math.PI * 2 + 0.35;
@@ -472,17 +410,13 @@ export function createLucasController(
   }
 
   // =========================================================================
-  // LIVE LOCOMOTION, CHARGE & JUMP STATE
+  // LIVE SURFACE LOCOMOTION, CHARGE & BALLISTIC JUMP STATE
   // =========================================================================
-  let currentLogId = HOME.logId;
-  let currentT = HOME.t;
-  let currentTheta = HOME.theta;
-  const facingWorld = new THREE.Vector3(Math.sin(HOME.yaw), 0, Math.cos(HOME.yaw)).normalize();
-
   const currentPos = new THREE.Vector3();
   const currentQuat = new THREE.Quaternion();
   const currentUp = new THREE.Vector3(0, 1, 0);
-  const currentForward = facingWorld.clone();
+  const currentForward = new THREE.Vector3(Math.sin(HOME.yaw), 0, Math.cos(HOME.yaw)).normalize();
+  let currentSurfaceKind = SURFACE_KINDS.MOSS;
 
   const targetRestPos = new THREE.Vector3();
   const targetRestQuat = new THREE.Quaternion();
@@ -495,32 +429,52 @@ export function createLucasController(
   let jumpState = null;
   let onActionSync = null;
 
-  // Reusable scratch vectors inside update()
+  // Scratch vectors inside update()
   const _camDir = new THREE.Vector3();
   const _camFlatFwd = new THREE.Vector3();
   const _camScreenUp = new THREE.Vector3();
   const _camFwd = new THREE.Vector3();
   const _camRight = new THREE.Vector3();
   const _inputWorld = new THREE.Vector3();
-  const _desiredTangent = new THREE.Vector3();
-  const _currTangent = new THREE.Vector3();
+  const _tangentRight = new THREE.Vector3();
+  const _tangentFwd = new THREE.Vector3();
+  const _desiredDir = new THREE.Vector3();
+  const _moveDir = new THREE.Vector3();
+  const _candidatePos = new THREE.Vector3();
   const _silkFrom = new THREE.Vector3();
   const _silkTo = new THREE.Vector3();
   const _silkVec = new THREE.Vector3();
   const _lookTarget = new THREE.Vector3();
-  const _shadowPos = new THREE.Vector3();
   const _shadowQuat = new THREE.Quaternion();
-  const _arcPos = new THREE.Vector3();
+  const _shadowOrigin = new THREE.Vector3();
   const _landForward = new THREE.Vector3();
   const _landRight = new THREE.Vector3();
 
-  function syncShadowAndReadabilityLight(pos, quat, up, fwd, heightArc, nightFactor) {
-    contactShadowMesh.position.copy(pos).addScaledVector(up, 0.018);
-    contactShadowMesh.quaternion.copy(quat);
-    const scaleFactor = THREE.MathUtils.lerp(1.0, 0.48, heightArc);
-    contactShadowMesh.scale.set(scaleFactor, 1, scaleFactor);
-    const baseOpacity = THREE.MathUtils.lerp(0.56, 0.36, nightFactor);
-    contactShadowMat.opacity = baseOpacity * THREE.MathUtils.lerp(1.0, 0.3, heightArc);
+  function syncShadowAndReadabilityLight(nightFactor, isAirborne = false) {
+    if (isAirborne) {
+      // Cast directly down onto whatever surface (log, boulder, valley floor) lies beneath flying Lucas!
+      _shadowOrigin.copy(currentPos).addScaledVector(WORLD_UP, 0.15);
+      if (surfaceCollider.raycast(_shadowOrigin, WORLD_DOWN, 14.0, _hitShadow)) {
+        const heightAbove = Math.max(0, _hitShadow.distance - 0.15);
+        const hNorm = THREE.MathUtils.clamp(heightAbove / 3.5, 0, 1);
+        contactShadowMesh.visible = true;
+        contactShadowMesh.position.copy(_hitShadow.point).addScaledVector(_hitShadow.normal, 0.02);
+        _shadowQuat.setFromUnitVectors(WORLD_UP, _hitShadow.normal);
+        contactShadowMesh.quaternion.copy(_shadowQuat);
+        const sc = THREE.MathUtils.lerp(1.0, 0.42, hNorm);
+        contactShadowMesh.scale.set(sc, 1, sc);
+        const baseOp = THREE.MathUtils.lerp(0.56, 0.36, nightFactor);
+        contactShadowMat.opacity = baseOp * THREE.MathUtils.lerp(1.0, 0.22, hNorm);
+      } else {
+        contactShadowMesh.visible = false;
+      }
+    } else {
+      contactShadowMesh.visible = true;
+      contactShadowMesh.position.copy(currentPos).addScaledVector(currentUp, 0.018);
+      contactShadowMesh.quaternion.copy(currentQuat);
+      contactShadowMesh.scale.set(1, 1, 1);
+      contactShadowMat.opacity = THREE.MathUtils.lerp(0.56, 0.36, nightFactor);
+    }
 
     nightReadabilityLight.position
       .copy(currentPos)
@@ -530,10 +484,6 @@ export function createLucasController(
   }
 
   function applyInstantHomePose() {
-    currentLogId = HOME.logId;
-    currentT = HOME.t;
-    currentTheta = HOME.theta;
-    facingWorld.set(Math.sin(HOME.yaw), 0, Math.cos(HOME.yaw)).normalize();
     isWalkingByInput = false;
     walkElapsed = 0;
     manualActionLock = false;
@@ -543,18 +493,33 @@ export function createLucasController(
     worldSilkMesh.visible = false;
     arcGroup.visible = false;
 
-    const pose = computeGroundedPose(currentLogId, currentT, currentTheta, facingWorld, true, _poseScratch);
+    const homeFwd = new THREE.Vector3(Math.sin(HOME.yaw), 0, Math.cos(HOME.yaw)).normalize();
+    _rayOrigin.copy(HOME.pos).addScaledVector(HOME.up, 0.9);
+    _rayDir.copy(HOME.up).negate();
+
+    let basePoint = HOME.pos;
+    let baseNormal = HOME.up;
+    let kind = SURFACE_KINDS.MOSS;
+
+    if (surfaceCollider.raycast(_rayOrigin, _rayDir, 2.2, _hit)) {
+      basePoint = _hit.point;
+      baseNormal = _hit.normal;
+      kind = _hit.kind;
+    }
+
+    const pose = computeEightFootPose(basePoint, baseNormal, homeFwd, kind, _poseScratch);
     currentPos.copy(pose.pos);
     currentQuat.copy(pose.quat);
     currentUp.copy(pose.up);
     currentForward.copy(pose.forward);
+    currentSurfaceKind = pose.kind;
     targetRestPos.copy(pose.pos);
     targetRestQuat.copy(pose.quat);
 
     spider.group.position.copy(currentPos);
     spider.group.quaternion.copy(currentQuat);
     spider.group.updateMatrixWorld(true);
-    syncShadowAndReadabilityLight(currentPos, currentQuat, currentUp, currentForward, 0, 0);
+    syncShadowAndReadabilityLight(0, false);
   }
 
   applyInstantHomePose();
@@ -563,100 +528,146 @@ export function createLucasController(
     if (onActionSync) onActionSync(actionId);
   }
 
+  function isInsideBounds(p) {
+    return p.x >= bounds.minX && p.x <= bounds.maxX && p.z >= bounds.minZ && p.z <= bounds.maxZ;
+  }
+
   /**
-   * Computes a jump destination on either the opposite log (when facing across the canyon)
-   * or forward along the current log. `power` in [0, 1] scales same-log hop range (1.35m..2.55m).
+   * Samples a point along a polyline trajectory `points[0..count-1]` at normalized `t in [0, 1]`.
    */
-  function findJumpDestination(power = 0.25, useEightFeet = true) {
-    const otherId = currentLogId === 'upper' ? 'lower' : 'upper';
-    const otherLimits = LOG_LIMITS[otherId];
-    _fwdFlat.set(currentForward.x, 0, currentForward.z);
-    if (_fwdFlat.lengthSq() > 0.0001) _fwdFlat.normalize();
+  function sampleTrajectory(points, count, t, out) {
+    if (count <= 1) return out.copy(points[0]);
+    const scaled = THREE.MathUtils.clamp(t, 0, 1) * (count - 1);
+    const idx = Math.min(count - 2, Math.floor(scaled));
+    const frac = scaled - idx;
+    return out.lerpVectors(points[idx], points[idx + 1], frac);
+  }
 
-    let bestCross = null;
-    let bestScore = Infinity;
+  /**
+   * Sweeps a true ballistic 3D parabola against the BVH surface collider (#46).
+   * - Automatically handles flat hops, uphill log climbs, downhill valley leaps,
+   *   boulder/fungus landings, and mid-air obstacle collisions with zero phasing.
+   */
+  function sweepBallisticJump(power, pointPool, useEightFeet, outPose) {
+    // Launch outward when perched on a steep vertical wall so Lucas springs cleanly off bark/rock
+    const wallBlend = THREE.MathUtils.clamp((0.42 - currentUp.y) / 0.42, 0, 1);
+    _launchDir.copy(currentForward).lerp(currentUp, wallBlend * 0.42);
+    _launchDir.y = 0;
+    if (_launchDir.lengthSq() < 0.0001) _launchDir.set(currentUp.x, 0, currentUp.z);
+    if (_launchDir.lengthSq() < 0.0001) _launchDir.set(0, 0, 1);
+    _launchDir.normalize();
 
-    for (let candT = otherLimits.tMin + 0.04; candT <= otherLimits.tMax - 0.04; candT += 0.025) {
-      const candTheta = Math.PI * 0.5 + (otherId === 'upper' ? -0.06 : 0.04);
-      const s = sampleLogFrame(otherId, candT, candTheta, _frameScan);
-      const dx = s.pos.x - currentPos.x;
-      const dz = s.pos.z - currentPos.z;
-      const horizDist = Math.hypot(dx, dz);
-      const dy = s.pos.y - currentPos.y;
+    const p = THREE.MathUtils.clamp(power, 0, 1);
+    const vHoriz = THREE.MathUtils.lerp(3.6, 6.4, p);
+    const uphillBonus = Math.max(0, currentForward.y) * 1.4;
+    const vUp = THREE.MathUtils.lerp(4.2, 11.2, p) + uphillBonus;
 
-      // Cross-log jumpable canyon envelope (slightly wider when charged)
-      const maxCrossDist = 7.4 + power * 1.1;
-      if (horizDist < 2.1 || horizDist > maxCrossDist || dy > 5.4 || dy < -5.8) continue;
+    _sweepStart.copy(currentPos).addScaledVector(currentUp, 0.1 * scale);
+    _sweepVel.set(_launchDir.x * vHoriz, vUp, _launchDir.z * vHoriz);
 
-      const align = (dx * _fwdFlat.x + dz * _fwdFlat.z) / horizDist;
-      if (align < 0.48) continue;
+    pointPool[0].copy(currentPos);
+    let pointCount = 1;
 
-      const score = horizDist - align * 2.4 + Math.abs(dy) * 0.25;
-      if (score < bestScore) {
-        bestScore = score;
-        bestCross = { logId: otherId, t: s.t, theta: s.theta, horizDist, dy };
+    _sweepPrev.copy(_sweepStart);
+    let landed = false;
+    let landKind = currentSurfaceKind;
+    let landNormal = _up0.copy(WORLD_UP);
+    let landPoint = _centroid.copy(currentPos);
+    let deflected = false;
+
+    for (let step = 1; step <= TRAJ_MAX_STEPS; step++) {
+      // Semi-implicit Euler step so mid-air ceiling bonk deflection stays seamless
+      _sweepVel.y -= JUMP_GRAVITY * TRAJ_STEP_DT;
+      _sweepNext.copy(_sweepPrev).addScaledVector(_sweepVel, TRAJ_STEP_DT);
+
+      if (!isInsideBounds(_sweepNext)) {
+        // Clamp cleanly inside clearing perimeter and drop vertically onto surface
+        _sweepNext.x = THREE.MathUtils.clamp(_sweepNext.x, bounds.minX + 0.15, bounds.maxX - 0.15);
+        _sweepNext.z = THREE.MathUtils.clamp(_sweepNext.z, bounds.minZ + 0.15, bounds.maxZ - 0.15);
+        _rayOrigin.set(_sweepNext.x, Math.max(_sweepNext.y, 10.0), _sweepNext.z);
+        if (surfaceCollider.raycast(_rayOrigin, WORLD_DOWN, 24.0, _hitSweep) && _hitSweep.normal.y > MAX_OVERHANG_NY) {
+          landPoint.copy(_hitSweep.point);
+          landNormal.copy(_hitSweep.normal);
+          landKind = _hitSweep.kind;
+          pointPool[pointCount++].copy(landPoint);
+          landed = true;
+        }
+        break;
+      }
+
+      if (surfaceCollider.raycastSegment(_sweepPrev, _sweepNext, _hitSweep)) {
+        const distFromStart = _hitSweep.point.distanceTo(currentPos);
+        const ignoreImmediateSelf = step <= 2 && distFromStart < 0.28;
+
+        if (!ignoreImmediateSelf) {
+          if (_hitSweep.normal.y >= MAX_OVERHANG_NY) {
+            landPoint.copy(_hitSweep.point);
+            landNormal.copy(_hitSweep.normal);
+            landKind = _hitSweep.kind;
+            pointPool[pointCount++].copy(landPoint);
+            landed = true;
+            break;
+          }
+          // Hit an underside ceiling overhang (e.g. belly of Upper Log while jumping from valley):
+          // softly deflect downward instead of passing through the trunk!
+          if (!deflected) {
+            deflected = true;
+            _sweepPrev.copy(_hitSweep.point).addScaledVector(_hitSweep.normal, 0.12);
+            _sweepVel.y = Math.min(_sweepVel.y, -1.2);
+            _sweepVel.x *= 0.45;
+            _sweepVel.z *= 0.45;
+            pointPool[pointCount++].copy(_sweepPrev);
+            continue;
+          }
+        }
+      }
+
+      pointPool[pointCount++].copy(_sweepNext);
+      _sweepPrev.copy(_sweepNext);
+    }
+
+    // Fallback: if arc stayed airborne at step limit (e.g. tall drop), cast straight down from last point
+    if (!landed) {
+      _rayOrigin.set(_sweepPrev.x, _sweepPrev.y + 0.4, _sweepPrev.z);
+      if (surfaceCollider.raycast(_rayOrigin, WORLD_DOWN, 18.0, _hitSweep) && _hitSweep.normal.y > MAX_OVERHANG_NY) {
+        landPoint.copy(_hitSweep.point);
+        landNormal.copy(_hitSweep.normal);
+        landKind = _hitSweep.kind;
+        pointPool[pointCount++].copy(landPoint);
+        landed = true;
+      } else {
+        landPoint.copy(currentPos);
+        landNormal.copy(currentUp);
+        landKind = currentSurfaceKind;
       }
     }
 
-    if (bestCross) {
-      const targetFrame = sampleLogFrame(bestCross.logId, bestCross.t, bestCross.theta, _frameScan);
-      _crossFwd.subVectors(targetFrame.pos, currentPos);
-      _crossFwd.y = 0;
-      if (_crossFwd.lengthSq() < 0.001) _crossFwd.copy(currentForward);
-      else _crossFwd.normalize();
-
-      const targetPose = useEightFeet ? createPoseStruct() : _previewPose;
-      computeGroundedPose(bestCross.logId, bestCross.t, bestCross.theta, _crossFwd, useEightFeet, targetPose);
-      const peakLift = Math.max(1.35, Math.min(2.65, bestCross.horizDist * 0.34));
-      return {
-        isCrossLog: true,
-        logId: bestCross.logId,
-        t: bestCross.t,
-        theta: bestCross.theta,
-        forwardHint: _crossFwd.clone(),
-        landPose: targetPose,
-        peakLift,
-        timeScale: 1.4
-      };
+    if (useEightFeet) {
+      computeEightFootPose(landPoint, landNormal, _launchDir, landKind, outPose);
+    } else {
+      buildPoseFromPointNormal(landPoint, landNormal, _launchDir, landKind, outPose);
     }
+    pointPool[pointCount - 1].copy(outPose.pos);
 
-    // Same-log forward hop (1.35m on quick tap, up to 2.55m when fully charged)
-    const f = sampleLogFrame(currentLogId, currentT, currentTheta, _frameScan);
-    const vT = currentForward.dot(f.tangent);
-    const vC = currentForward.dot(f.circTangent);
-    const hopDist = THREE.MathUtils.lerp(1.35, 2.55, power);
-    const spec = getLogSpec(currentLogId);
-    const nextT = THREE.MathUtils.clamp(
-      currentT + (vT * hopDist) / f.length,
-      spec.limits.tMin,
-      spec.limits.tMax
-    );
-    const nextTheta = THREE.MathUtils.clamp(
-      currentTheta + (vC * hopDist) / f.radius,
-      spec.limits.thetaMin,
-      spec.limits.thetaMax
-    );
-
-    const targetPose = useEightFeet ? createPoseStruct() : _previewPose;
-    computeGroundedPose(currentLogId, nextT, nextTheta, currentForward, useEightFeet, targetPose);
-    const actualDist = targetPose.pos.distanceTo(currentPos);
+    const spanDist = currentPos.distanceTo(outPose.pos);
+    const heightDiff = Math.abs(outPose.pos.y - currentPos.y);
+    const isMajorLeap =
+      spanDist > 2.6 || heightDiff > 1.15 || (landKind !== currentSurfaceKind && spanDist > 1.4);
 
     return {
-      isCrossLog: false,
-      logId: currentLogId,
-      t: nextT,
-      theta: nextTheta,
-      forwardHint: currentForward.clone(),
-      landPose: targetPose,
-      peakLift: Math.max(0.32, Math.min(0.95, actualDist * 0.42)),
-      timeScale: 1.65
+      pointCount,
+      landPose: outPose,
+      landKind,
+      spanDist,
+      isMajorLeap,
+      timeScale: THREE.MathUtils.clamp(1.72 - spanDist * 0.06, 1.22, 1.7)
     };
   }
 
-  function updatePreviewArc(dest, elapsed, nightFactor) {
+  function updatePreviewArc(plan, elapsed, nightFactor) {
     arcGroup.visible = true;
-    const isCross = dest.isCrossLog;
-    if (isCross) {
+    const isMajor = plan.isMajorLeap;
+    if (isMajor) {
       arcDotMat.color.set(nightFactor > 0.45 ? '#72ffee' : '#ffe97a');
       landingRingMat.color.set(nightFactor > 0.45 ? '#72ffee' : '#ffe97a');
     } else {
@@ -666,26 +677,24 @@ export function createLucasController(
 
     const flowOffset = (elapsed * 3.8) % 1.0;
     for (let i = 0; i < ARC_DOT_COUNT; i++) {
-      // Start slightly ahead of Lucas's body (0.10..0.97) so dots never overlap his eyes/carapace
+      // Start slightly ahead of Lucas's body (0.10..0.97) so dots stay clear of his eyes/carapace
       const air = 0.1 + ((i + flowOffset) / ARC_DOT_COUNT) * 0.87;
-      const easeAir = smoothStep01(air);
-      const arc = Math.sin(air * Math.PI);
-      _arcPos.lerpVectors(currentPos, dest.landPose.pos, easeAir);
-      _arcPos.y += arc * dest.peakLift + 0.08 * scale;
-      arcDots[i].position.copy(_arcPos);
-      const s = 0.75 + arc * 0.38;
-      arcDots[i].scale.setScalar(s);
+      sampleTrajectory(_previewPoints, plan.pointCount, air, _samplePt);
+      arcDots[i].position.copy(_samplePt);
+      const midArc = Math.sin(air * Math.PI);
+      arcDots[i].scale.setScalar(0.75 + midArc * 0.38);
     }
 
-    landingRingMesh.position.copy(dest.landPose.pos).addScaledVector(dest.landPose.up, 0.035);
-    landingRingMesh.quaternion.copy(dest.landPose.quat);
+    landingRingMesh.position.copy(plan.landPose.pos).addScaledVector(plan.landPose.up, 0.035);
+    landingRingMesh.quaternion.copy(plan.landPose.quat);
     const ringPulse = 1.0 + Math.sin(elapsed * 7.5) * 0.1;
     landingRingMesh.scale.set(ringPulse, 1, ringPulse);
   }
 
   function launchJump({ power = 0.25, alreadyCrouched = false } = {}) {
     if (jumpState) return false;
-    const dest = findJumpDestination(power, true);
+    const landPose = createPoseStruct();
+    const plan = sweepBallisticJump(power, _jumpPoints, true, landPose);
 
     isWalkingByInput = false;
     manualActionLock = false;
@@ -696,13 +705,15 @@ export function createLucasController(
     notifyAction('jump');
 
     jumpState = {
-      ...dest,
+      pointCount: plan.pointCount,
+      landPose,
+      landKind: plan.landKind,
+      isMajorLeap: plan.isMajorLeap,
+      timeScale: plan.timeScale,
       startPos: currentPos.clone(),
       startQuat: currentQuat.clone(),
-      startUp: currentUp.clone(),
       silkAnchor: currentPos.clone().addScaledVector(currentUp, 0.05),
       animElapsed: 0,
-      // Keep crouch phase ultra-snappy (~0.08s after charge, ~0.10s on quick tap) while staying 1:1 synced to spider rig
       crouchScale: alreadyCrouched ? 8.2 : 6.4,
       dustSpawned: false
     };
@@ -741,7 +752,7 @@ export function createLucasController(
 
   function triggerJump() {
     cancelJumpCharge();
-    return launchJump({ power: 0.35, alreadyCrouched: false });
+    return launchJump({ power: 0.48, alreadyCrouched: false });
   }
 
   function setManualAction(actionId) {
@@ -787,7 +798,7 @@ export function createLucasController(
     return { pos: camPos, target: lookTarget, focusRange: 2.8 };
   }
 
-  function computeCameraRelativeInput(keysDown, camera, frame) {
+  function computeCameraRelativeDesiredTangent(keysDown, camera, outDir) {
     let inputX = 0;
     let inputZ = 0;
     if (keysDown) {
@@ -796,7 +807,7 @@ export function createLucasController(
       if (keysDown.has('KeyD') || keysDown.has('d')) inputX += 1;
       if (keysDown.has('KeyA') || keysDown.has('a')) inputX -= 1;
     }
-    if ((inputX === 0 && inputZ === 0) || !camera) return null;
+    if ((inputX === 0 && inputZ === 0) || !camera) return false;
 
     camera.getWorldDirection(_camDir);
     _camRight.crossVectors(_camDir, WORLD_UP);
@@ -805,7 +816,8 @@ export function createLucasController(
     _camFlatFwd.crossVectors(WORLD_UP, _camRight).normalize();
     _camScreenUp.crossVectors(_camRight, _camDir).normalize();
 
-    const steepness = 1.0 - THREE.MathUtils.clamp(Math.abs(frame.normal.y), 0, 1);
+    // On vertical bark/boulder walls, blend W/S toward screen-up so W naturally climbs UP
+    const steepness = 1.0 - THREE.MathUtils.clamp(Math.abs(currentUp.y), 0, 1);
     _camFwd.copy(_camFlatFwd).lerp(_camScreenUp, steepness * 0.85).normalize();
 
     _inputWorld
@@ -814,14 +826,88 @@ export function createLucasController(
       .addScaledVector(_camRight, inputX)
       .normalize();
 
-    let vT = _inputWorld.dot(frame.tangent);
-    let vC = _inputWorld.dot(frame.circTangent);
-    const len2 = Math.hypot(vT, vC);
-    if (len2 > 0.001) {
-      vT /= len2;
-      vC /= len2;
+    // Project onto local surface tangent plane perpendicular to currentUp
+    outDir.copy(_inputWorld).addScaledVector(currentUp, -_inputWorld.dot(currentUp));
+    if (outDir.lengthSq() < 0.0001) return false;
+    outDir.normalize();
+    return true;
+  }
+
+  function rotateForwardTowardTangent(desiredDir, turnRate, dt) {
+    _tangentFwd.copy(currentForward).addScaledVector(currentUp, -currentForward.dot(currentUp));
+    if (_tangentFwd.lengthSq() < 0.0001) _tangentFwd.copy(desiredDir);
+    else _tangentFwd.normalize();
+
+    _tangentRight.crossVectors(currentUp, _tangentFwd).normalize();
+    const sinA = desiredDir.dot(_tangentRight);
+    const cosA = desiredDir.dot(_tangentFwd);
+    const diffAngle = wrapAngle(Math.atan2(sinA, cosA));
+    const stepAngle = diffAngle * (1.0 - Math.exp(-dt * turnRate));
+
+    _moveDir
+      .set(0, 0, 0)
+      .addScaledVector(_tangentFwd, Math.cos(stepAngle))
+      .addScaledVector(_tangentRight, Math.sin(stepAngle))
+      .normalize();
+    return _moveDir;
+  }
+
+  /**
+   * 3-probe general BVH surface traversal step:
+   *  1. Forward wall/step climb probe (climbs onto boulders, trunks, roots, shelf fungi)
+   *  2. Standard downward surface-normal probe
+   *  3. Convex edge wrap-around probe + short world-down step-down (clamps politely at steep cliff drops)
+   */
+  function probeNextSurfaceStep(moveDir, stepDist, outHit) {
+    // Soft playable clearing boundary slide
+    _candidatePos.copy(currentPos).addScaledVector(moveDir, stepDist);
+    if (!isInsideBounds(_candidatePos)) {
+      _candidatePos.x = THREE.MathUtils.clamp(_candidatePos.x, bounds.minX, bounds.maxX);
+      _candidatePos.z = THREE.MathUtils.clamp(_candidatePos.z, bounds.minZ, bounds.maxZ);
     }
-    return { vT, vC };
+
+    // Probe 1: Forward wall / rising obstacle climb (triggers only when Lucas reaches base of wall/boulder/log)
+    _rayOrigin.copy(currentPos).addScaledVector(currentUp, 0.2 * scale);
+    if (
+      surfaceCollider.raycast(_rayOrigin, moveDir, stepDist + 0.16 * scale, outHit) &&
+      outHit.normal.y > MAX_OVERHANG_NY
+    ) {
+      return true;
+    }
+
+    // Probe 2: Standard downward surface-normal grounding at candidate step
+    _rayOrigin.copy(_candidatePos).addScaledVector(currentUp, 0.48 * scale);
+    _rayDir.copy(currentUp).negate();
+    if (
+      surfaceCollider.raycast(_rayOrigin, _rayDir, 1.3 * scale, outHit) &&
+      outHit.normal.y > MAX_OVERHANG_NY &&
+      outHit.normal.dot(currentUp) > 0.22
+    ) {
+      return true;
+    }
+
+    // Probe 3A: Convex lip wrap-around (rolling gently over rounded log/boulder shoulders)
+    _rayOrigin.copy(_candidatePos).addScaledVector(currentUp, -0.16 * scale);
+    _rayDir.copy(moveDir).negate();
+    if (
+      surfaceCollider.raycast(_rayOrigin, _rayDir, 0.56 * scale, outHit) &&
+      outHit.normal.y > MAX_OVERHANG_NY &&
+      outHit.normal.dot(currentUp) > 0.14
+    ) {
+      return true;
+    }
+
+    // Probe 3B: Short natural drop-down (<= 0.72m, e.g. root/boulder edge to moss floor)
+    _rayOrigin.copy(_candidatePos).addScaledVector(WORLD_UP, 0.22);
+    if (
+      surfaceCollider.raycast(_rayOrigin, WORLD_DOWN, 0.94, outHit) &&
+      outHit.normal.y > 0.25 &&
+      isInsideBounds(outHit.point)
+    ) {
+      return true;
+    }
+
+    return false;
   }
 
   function update(dt, elapsed, { keysDown, camera, nightFactor = 0 } = {}) {
@@ -838,7 +924,7 @@ export function createLucasController(
         keysDown.has('a') ||
         keysDown.has('d'));
 
-    // 1. Active 3D Parabolic Jump (1:1 synced with `animations.js`'s 2.3s phases)
+    // 1. Active Ballistic Jump (1:1 synced with `animations.js`'s 2.3s phases)
     if (jumpState) {
       const pBefore = jumpState.animElapsed / 2.3;
       const phaseSpeed = pBefore < 0.28 ? jumpState.crouchScale : jumpState.timeScale;
@@ -850,24 +936,19 @@ export function createLucasController(
         currentPos.copy(jumpState.startPos);
         currentQuat.copy(jumpState.startQuat);
         worldSilkMesh.visible = false;
-        syncShadowAndReadabilityLight(currentPos, currentQuat, currentUp, currentForward, 0, nightFactor);
+        syncShadowAndReadabilityLight(nightFactor, false);
       } else if (p < 0.64) {
         const air = (p - 0.28) / 0.36;
         const easeAir = smoothStep01(air);
-        const arc = Math.sin(air * Math.PI);
 
-        currentPos.lerpVectors(jumpState.startPos, jumpState.landPose.pos, easeAir);
-        currentPos.y += arc * jumpState.peakLift;
+        sampleTrajectory(_jumpPoints, jumpState.pointCount, easeAir, currentPos);
         currentQuat.slerpQuaternions(jumpState.startQuat, jumpState.landPose.quat, easeAir);
         currentUp.copy(WORLD_UP).applyQuaternion(currentQuat).normalize();
         currentForward.set(0, 0, 1).applyQuaternion(currentQuat).normalize();
 
-        // Project shadow cleanly along the surface below the parabolic arc
-        _shadowPos.lerpVectors(jumpState.startPos, jumpState.landPose.pos, easeAir);
-        _shadowQuat.slerpQuaternions(jumpState.startQuat, jumpState.landPose.quat, easeAir);
-        syncShadowAndReadabilityLight(_shadowPos, _shadowQuat, currentUp, currentForward, arc, nightFactor);
+        syncShadowAndReadabilityLight(nightFactor, true);
 
-        if (jumpState.isCrossLog || jumpState.peakLift > 0.38) {
+        if (jumpState.isMajorLeap || air > 0.08) {
           _silkFrom.copy(jumpState.silkAnchor);
           _silkTo
             .copy(currentPos)
@@ -875,7 +956,7 @@ export function createLucasController(
             .addScaledVector(currentForward, -0.42 * scale);
           _silkVec.subVectors(_silkTo, _silkFrom);
           const len = _silkVec.length();
-          if (len > 0.08) {
+          if (len > 0.14) {
             worldSilkMesh.visible = true;
             worldSilkMesh.position.copy(_silkFrom);
             worldSilkMesh.scale.set(1, len, 1);
@@ -890,14 +971,11 @@ export function createLucasController(
         }
       } else if (p < 0.84) {
         const landT = (p - 0.64) / 0.2;
-        currentLogId = jumpState.logId;
-        currentT = jumpState.t;
-        currentTheta = jumpState.theta;
-        facingWorld.copy(jumpState.forwardHint);
         currentPos.copy(jumpState.landPose.pos);
         currentQuat.copy(jumpState.landPose.quat);
         currentUp.copy(jumpState.landPose.up);
         currentForward.copy(jumpState.landPose.forward);
+        currentSurfaceKind = jumpState.landKind;
         targetRestPos.copy(currentPos);
         targetRestQuat.copy(currentQuat);
 
@@ -905,10 +983,10 @@ export function createLucasController(
           jumpState.dustSpawned = true;
           _landForward.copy(currentForward);
           _landRight.crossVectors(currentUp, _landForward).normalize();
-          spawnLandingDust(currentPos, currentUp, _landForward, _landRight, nightFactor);
+          spawnLandingDust(currentPos, currentUp, _landForward, _landRight, currentSurfaceKind, nightFactor);
         }
 
-        syncShadowAndReadabilityLight(currentPos, currentQuat, currentUp, currentForward, 0, nightFactor);
+        syncShadowAndReadabilityLight(nightFactor, false);
 
         if (worldSilkMesh.visible) {
           worldSilkMat.opacity = Math.max(0, 0.48 * (1.0 - landT));
@@ -934,10 +1012,10 @@ export function createLucasController(
       return;
     }
 
-    // 2. Hold-to-Charge Aiming Mode (with live parabolic arc & landing ring preview)
+    // 2. Hold-to-Charge Aiming Mode with live collision-swept ballistic preview
     if (chargeState) {
       chargeState.elapsed += dt;
-      chargeState.power = THREE.MathUtils.clamp((chargeState.elapsed - 0.16) / 0.72, 0, 1);
+      chargeState.power = THREE.MathUtils.clamp((chargeState.elapsed - 0.16) / 0.85, 0, 1);
 
       if (chargeState.elapsed >= 0.16 && !chargeState.visualCharging) {
         chargeState.visualCharging = true;
@@ -948,36 +1026,17 @@ export function createLucasController(
       }
 
       if (chargeState.visualCharging) {
-        // Allow in-place WASD aiming while charging so the player can line up cross-log leaps
-        const frame = sampleLogFrame(currentLogId, currentT, currentTheta, _frameScratch);
-        const dir = computeCameraRelativeInput(keysDown, camera, frame);
-        if (dir) {
-          _currTangent.copy(currentForward).addScaledVector(frame.normal, -currentForward.dot(frame.normal));
-          if (_currTangent.lengthSq() < 0.0001) {
-            _currTangent.set(0, 0, 0).addScaledVector(frame.tangent, dir.vT).addScaledVector(frame.circTangent, dir.vC).normalize();
-          } else {
-            _currTangent.normalize();
-          }
-          const curAngle = Math.atan2(_currTangent.dot(frame.circTangent), _currTangent.dot(frame.tangent));
-          const desAngle = Math.atan2(dir.vC, dir.vT);
-          const diffAngle = wrapAngle(desAngle - curAngle);
-          const nextAngle = curAngle + diffAngle * (1.0 - Math.exp(-dt * 9.5));
-          facingWorld
-            .set(0, 0, 0)
-            .addScaledVector(frame.tangent, Math.cos(nextAngle))
-            .addScaledVector(frame.circTangent, Math.sin(nextAngle))
-            .normalize();
-
-          const aimPose = computeGroundedPose(currentLogId, currentT, currentTheta, facingWorld, false, _poseScratch);
-          const rotAlpha = 1.0 - Math.exp(-dt * 12.0);
-          currentQuat.slerp(aimPose.quat, rotAlpha);
+        if (computeCameraRelativeDesiredTangent(keysDown, camera, _desiredDir)) {
+          const nextFwd = rotateForwardTowardTangent(_desiredDir, 9.5, dt);
+          buildPoseFromPointNormal(currentPos, currentUp, nextFwd, currentSurfaceKind, _poseScratch);
+          currentQuat.slerp(_poseScratch.quat, 1.0 - Math.exp(-dt * 12.0));
           currentUp.copy(WORLD_UP).applyQuaternion(currentQuat).normalize();
           currentForward.set(0, 0, 1).applyQuaternion(currentQuat).normalize();
         }
 
-        const previewDest = findJumpDestination(chargeState.power, false);
-        updatePreviewArc(previewDest, elapsed, nightFactor);
-        syncShadowAndReadabilityLight(currentPos, currentQuat, currentUp, currentForward, 0, nightFactor);
+        const previewPlan = sweepBallisticJump(chargeState.power, _previewPoints, false, _previewPose);
+        updatePreviewArc(previewPlan, elapsed, nightFactor);
+        syncShadowAndReadabilityLight(nightFactor, false);
         spider.group.position.copy(currentPos);
         spider.group.quaternion.copy(currentQuat);
         spider.update(dt, elapsed, { nightFactor });
@@ -985,7 +1044,7 @@ export function createLucasController(
       }
     }
 
-    // 3. Camera-Relative Continuous Surface Crawling via WASD
+    // 3. General BVH 3D Surface Crawling via WASD
     if (hasMoveKey && camera) {
       if (!isWalkingByInput) {
         isWalkingByInput = true;
@@ -998,55 +1057,29 @@ export function createLucasController(
       }
       walkElapsed += dt;
 
-      const frame = sampleLogFrame(currentLogId, currentT, currentTheta, _frameScratch);
-      const dir = computeCameraRelativeInput(keysDown, camera, frame);
-
-      if (dir) {
-        _desiredTangent
-          .set(0, 0, 0)
-          .addScaledVector(frame.tangent, dir.vT)
-          .addScaledVector(frame.circTangent, dir.vC)
-          .normalize();
-
-        _currTangent.copy(currentForward).addScaledVector(frame.normal, -currentForward.dot(frame.normal));
-        if (_currTangent.lengthSq() < 0.0001) _currTangent.copy(_desiredTangent);
-        else _currTangent.normalize();
-
-        const curAngle = Math.atan2(_currTangent.dot(frame.circTangent), _currTangent.dot(frame.tangent));
-        const desAngle = Math.atan2(dir.vC, dir.vT);
-        const diffAngle = wrapAngle(desAngle - curAngle);
-        const turnAlpha = 1.0 - Math.exp(-dt * 11.5);
-        const nextAngle = curAngle + diffAngle * turnAlpha;
-
-        facingWorld
-          .set(0, 0, 0)
-          .addScaledVector(frame.tangent, Math.cos(nextAngle))
-          .addScaledVector(frame.circTangent, Math.sin(nextAngle))
-          .normalize();
-
+      if (computeCameraRelativeDesiredTangent(keysDown, camera, _desiredDir)) {
+        const moveDir = rotateForwardTowardTangent(_desiredDir, 11.5, dt);
         const accel = smoothStep01(walkElapsed / 0.12);
-        const crawlSpeed = 2.35 * accel;
-        const spec = getLogSpec(currentLogId);
+        const crawlSpeed = 2.45 * accel;
+        const stepDist = crawlSpeed * dt;
 
-        currentT = THREE.MathUtils.clamp(
-          currentT + (Math.cos(nextAngle) * crawlSpeed * dt) / frame.length,
-          spec.limits.tMin,
-          spec.limits.tMax
-        );
-        currentTheta = THREE.MathUtils.clamp(
-          currentTheta + (Math.sin(nextAngle) * crawlSpeed * dt) / frame.radius,
-          spec.limits.thetaMin,
-          spec.limits.thetaMax
-        );
+        if (probeNextSurfaceStep(moveDir, stepDist, _hit)) {
+          currentSurfaceKind = _hit.kind;
+          buildPoseFromPointNormal(_hit.point, _hit.normal, moveDir, _hit.kind, _poseScratch);
+          const posAlpha = 1.0 - Math.exp(-dt * 20.0);
+          const rotAlpha = 1.0 - Math.exp(-dt * 13.5);
+          currentPos.lerp(_poseScratch.pos, posAlpha);
+          currentQuat.slerp(_poseScratch.quat, rotAlpha);
+        } else {
+          // At a steep cliff drop-off: turn smoothly in place toward input without tumbling off
+          buildPoseFromPointNormal(currentPos, currentUp, moveDir, currentSurfaceKind, _poseScratch);
+          currentQuat.slerp(_poseScratch.quat, 1.0 - Math.exp(-dt * 13.5));
+        }
 
-        const livePose = computeGroundedPose(currentLogId, currentT, currentTheta, facingWorld, false, _poseScratch);
-        const smoothPosAlpha = 1.0 - Math.exp(-dt * 18.0);
-        const smoothRotAlpha = 1.0 - Math.exp(-dt * 14.0);
-        currentPos.lerp(livePose.pos, smoothPosAlpha);
-        currentQuat.slerp(livePose.quat, smoothRotAlpha);
         currentUp.copy(WORLD_UP).applyQuaternion(currentQuat).normalize();
         currentForward.set(0, 0, 1).applyQuaternion(currentQuat).normalize();
-
+        targetRestPos.copy(currentPos);
+        targetRestQuat.copy(currentQuat);
         needsFineGroundFit = true;
       }
     } else {
@@ -1059,9 +1092,18 @@ export function createLucasController(
       }
 
       if (needsFineGroundFit) {
-        const finePose = computeGroundedPose(currentLogId, currentT, currentTheta, facingWorld, true, _poseScratch);
-        targetRestPos.copy(finePose.pos);
-        targetRestQuat.copy(finePose.quat);
+        // Re-snap cleanly onto surface & fit 8 feet flush
+        _rayOrigin.copy(currentPos).addScaledVector(currentUp, 0.45 * scale);
+        _rayDir.copy(currentUp).negate();
+        if (surfaceCollider.raycast(_rayOrigin, _rayDir, 1.2 * scale, _hit)) {
+          currentSurfaceKind = _hit.kind;
+          const fine = computeEightFootPose(_hit.point, _hit.normal, currentForward, _hit.kind, _poseScratch);
+          targetRestPos.copy(fine.pos);
+          targetRestQuat.copy(fine.quat);
+        } else {
+          targetRestPos.copy(currentPos);
+          targetRestQuat.copy(currentQuat);
+        }
         needsFineGroundFit = false;
       }
 
@@ -1072,7 +1114,7 @@ export function createLucasController(
       currentForward.set(0, 0, 1).applyQuaternion(currentQuat).normalize();
     }
 
-    syncShadowAndReadabilityLight(currentPos, currentQuat, currentUp, currentForward, 0, nightFactor);
+    syncShadowAndReadabilityLight(nightFactor, false);
     spider.group.position.copy(currentPos);
     spider.group.quaternion.copy(currentQuat);
     spider.update(dt, elapsed, { nightFactor, continuousWalk: isWalkingByInput });
@@ -1095,10 +1137,9 @@ export function createLucasController(
     getCloseupCameraPose,
     update,
     getState: () => ({
-      logId: currentLogId,
-      t: Number(currentT.toFixed(3)),
-      theta: Number(currentTheta.toFixed(3)),
+      surface: SURFACE_KIND_NAMES[currentSurfaceKind] || 'log',
       pos: currentPos.toArray().map((v) => Number(v.toFixed(2))),
+      up: currentUp.toArray().map((v) => Number(v.toFixed(2))),
       action: spider.getAction(),
       variant: spider.getVariant(),
       isCharging: Boolean(chargeState && chargeState.visualCharging),
