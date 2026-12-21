@@ -1,41 +1,5 @@
-import * as THREE from 'three';
 import { createRng, fbm2D, ridged2D, noise2D } from '../utils/noise.js';
-
-function makePixelCanvas(w, h) {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = false;
-  return { canvas, ctx };
-}
-
-function toPixelTexture(canvas, { repeatX = 1, repeatY = 1, clamp = false } = {}) {
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-  tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function hexToRgb(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-function createPaletteMapper(paletteHex) {
-  const rgbs = paletteHex.map(hexToRgb);
-  return (t) => {
-    const clamped = Math.max(0, Math.min(0.9999, t));
-    const idx = Math.floor(clamped * rgbs.length);
-    return rgbs[idx];
-  };
-}
+import { makePixelCanvas, toPixelTexture, hexToRgb, createPaletteMapper } from './pixelCanvas.js';
 
 /**
  * Tileable ancient furrowed bark texture (rich warm umber/sienna + deep crevices + mossy seams)

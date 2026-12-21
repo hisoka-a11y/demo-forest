@@ -42,6 +42,9 @@ export class PixelDofPipeline {
     this.width = 1;
     this.height = 1;
     this.dpr = 1;
+    this.pixelStep = Math.max(1, Math.round(pixelScale));
+    this.pixelWidth = 320;
+    this.pixelHeight = 180;
 
     this.quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.quadGeo = new THREE.PlaneGeometry(2, 2);
@@ -154,6 +157,7 @@ export class PixelDofPipeline {
         tOverlay: { value: this.overlayTarget.texture },
         uResolution: { value: new THREE.Vector2(1280, 720) },
         uPixelRes: { value: new THREE.Vector2(320, 180) },
+        uPixelStep: { value: 3.0 },
         uCameraNear: { value: 0.5 },
         uCameraFar: { value: 130.0 },
         uFocusDistance: { value: this.focusDistance },
@@ -175,6 +179,7 @@ export class PixelDofPipeline {
         uniform sampler2D tOverlay;
         uniform vec2 uResolution;
         uniform vec2 uPixelRes;
+        uniform float uPixelStep;
         uniform float uCameraNear;
         uniform float uCameraFar;
         uniform float uFocusDistance;
@@ -204,7 +209,9 @@ export class PixelDofPipeline {
           if (diff < -halfBand) {
             // Near foreground mosses & overhanging tree branches blur smoothly into creamy macro bokeh
             float nearT = (-diff - halfBand) / max(1.0, uFocusDistance * 0.32);
-            depthCoC = -clamp(nearT, 0.0, 1.0);
+            // In close-up macro view (focusDistance < 6m), cap extreme foreground smear so nearby moss stays readable
+            float closeCap = mix(0.62, 1.0, smoothstep(2.4, 7.5, uFocusDistance));
+            depthCoC = -clamp(nearT, 0.0, closeCap);
           } else if (diff > halfBand) {
             // Distant primordial forest sea dissolves into dreamy deep bokeh
             float farT = (diff - halfBand) / max(2.0, uFocusRange * 2.1);
@@ -234,19 +241,24 @@ export class PixelDofPipeline {
         }
 
         void main() {
-          vec3 sharpCol = texture2D(tPixelScene, vUv).rgb;
-          float centerZ = linearizeDepth(texture2D(tSceneDepth, vUv).r);
-          float centerSignedCoC = computeSignedCoC(centerZ, vUv);
+          // Exact integer-multiple pixel mapping: every pixelTarget texel occupies exactly uPixelStep x uPixelStep physical pixels
+          vec2 gridSize = uPixelRes * uPixelStep;
+          vec2 pad = (gridSize - uResolution) * 0.5;
+          vec2 pixelUv = clamp((gl_FragCoord.xy + pad) / gridSize, 0.0005, 0.9995);
+
+          vec3 sharpCol = texture2D(tPixelScene, pixelUv).rgb;
+          float centerZ = linearizeDepth(texture2D(tSceneDepth, pixelUv).r);
+          float centerSignedCoC = computeSignedCoC(centerZ, pixelUv);
           float centerCoC = abs(centerSignedCoC);
 
           // Subtle pixel-art depth silhouette crease on sharp in-focus hero elements
           // (makes moss pillows, overlapping branches & ferns pop cleanly!)
           if (centerCoC < 0.25 && uEdgeStrength > 0.001) {
             vec2 pxStep = 1.0 / uPixelRes;
-            float zR = linearizeDepth(texture2D(tSceneDepth, vUv + vec2(pxStep.x, 0.0)).r);
-            float zU = linearizeDepth(texture2D(tSceneDepth, vUv + vec2(0.0, pxStep.y)).r);
-            float zL = linearizeDepth(texture2D(tSceneDepth, vUv - vec2(pxStep.x, 0.0)).r);
-            float zD = linearizeDepth(texture2D(tSceneDepth, vUv - vec2(0.0, pxStep.y)).r);
+            float zR = linearizeDepth(texture2D(tSceneDepth, pixelUv + vec2(pxStep.x, 0.0)).r);
+            float zU = linearizeDepth(texture2D(tSceneDepth, pixelUv + vec2(0.0, pxStep.y)).r);
+            float zL = linearizeDepth(texture2D(tSceneDepth, pixelUv - vec2(pxStep.x, 0.0)).r);
+            float zD = linearizeDepth(texture2D(tSceneDepth, pixelUv - vec2(0.0, pxStep.y)).r);
             float minN = min(min(zR, zU), min(zL, zD));
             float maxN = max(max(zR, zU), max(zL, zD));
             // Gentle dark contact shadow on far edge behind closer object
@@ -268,7 +280,7 @@ export class PixelDofPipeline {
           if (uDofStrength > 0.01) {
             for (int p = 0; p < 6; p++) {
               float a = float(p) * 1.0471975;
-              vec2 probeUv = clamp(vUv + vec2(cos(a), sin(a)) * aspectScale * maxRadius * 0.75 * uDofStrength, 0.001, 0.999);
+              vec2 probeUv = clamp(pixelUv + vec2(cos(a), sin(a)) * aspectScale * maxRadius * 0.75 * uDofStrength, 0.001, 0.999);
               float pz = linearizeDepth(texture2D(tSceneDepth, probeUv).r);
               float pCoC = computeSignedCoC(pz, probeUv);
               if (pCoC < -0.10 && pz < centerZ - 0.8) {
@@ -294,7 +306,7 @@ export class PixelDofPipeline {
               float r = sqrt(fi / float(TAPS)) * gatherCoC * maxRadius;
               float theta = fi * GOLDEN_ANGLE;
               vec2 offset = vec2(cos(theta), sin(theta)) * r * aspectScale;
-              vec2 sampleUv = clamp(vUv + offset, 0.001, 0.999);
+              vec2 sampleUv = clamp(pixelUv + offset, 0.001, 0.999);
 
               vec3 sCol = texture2D(tPixelScene, sampleUv).rgb;
               float sZ = linearizeDepth(texture2D(tSceneDepth, sampleUv).r);
@@ -327,8 +339,8 @@ export class PixelDofPipeline {
           }
 
           // Add warm sunlit foliage Bloom + silky volumetric Tyndall Sunbeams + Bokeh Spores
-          vec3 bloom = texture2D(tBloom, vUv).rgb * uBloomStrength;
-          vec3 overlay = texture2D(tOverlay, vUv).rgb;
+          vec3 bloom = texture2D(tBloom, pixelUv).rgb * uBloomStrength;
+          vec3 overlay = texture2D(tOverlay, pixelUv).rgb;
 
           vec3 hdr = finalScene + bloom + overlay;
 
@@ -364,9 +376,13 @@ export class PixelDofPipeline {
     const drawW = Math.floor(this.width * this.dpr);
     const drawH = Math.floor(this.height * this.dpr);
 
-    // Compute crisp low-res pixel grid dimensions based on CSS dimensions / pixelScale
-    const pw = Math.max(160, Math.round(this.width / this.pixelScale));
-    const ph = Math.max(100, Math.round(this.height / this.pixelScale));
+    // Compute exact integer-step low-res pixel grid (eliminates uneven pixel column/row widths!)
+    const pixelStep = Math.max(1, Math.round(this.pixelScale * this.dpr));
+    const pw = Math.max(160, Math.ceil(drawW / pixelStep));
+    const ph = Math.max(100, Math.ceil(drawH / pixelStep));
+    this.pixelStep = pixelStep;
+    this.pixelWidth = pw;
+    this.pixelHeight = ph;
 
     this.pixelTarget.setSize(pw, ph);
     if (this.pixelTarget.depthTexture) {
@@ -375,19 +391,27 @@ export class PixelDofPipeline {
       this.pixelTarget.depthTexture.needsUpdate = true;
     }
 
-    const bw = Math.max(128, Math.round(this.width * 0.5));
-    const bh = Math.max(96, Math.round(this.height * 0.5));
+    // Bloom pyramid sized at half of pixelTarget (lower fill-rate + wider silky halo!)
+    const bw = Math.max(96, Math.round(pw * 0.5));
+    const bh = Math.max(64, Math.round(ph * 0.5));
     this.bloomTargetA.setSize(bw, bh);
     this.bloomTargetB.setSize(bw, bh);
 
-    // High-res overlay buffer for silky sunbeams & bokeh spores
-    const ow = Math.max(320, Math.round(drawW * 0.85));
-    const oh = Math.max(200, Math.round(drawH * 0.85));
+    // High-res overlay buffer matching the exact pixel-grid aspect for zero-drift depth occlusion
+    const gridW = pw * pixelStep;
+    const gridH = ph * pixelStep;
+    const ow = Math.max(320, Math.round(gridW * 0.85));
+    const oh = Math.max(200, Math.round(gridH * 0.85));
     this.overlayTarget.setSize(ow, oh);
 
     this.compositeMat.uniforms.uResolution.value.set(drawW, drawH);
     this.compositeMat.uniforms.uPixelRes.value.set(pw, ph);
+    this.compositeMat.uniforms.uPixelStep.value = pixelStep;
     this.blurMat.uniforms.uTexelSize.value.set(1 / bw, 1 / bh);
+  }
+
+  getAspect() {
+    return this.pixelWidth / Math.max(1, this.pixelHeight);
   }
 
   setPixelScale(scale) {
@@ -415,7 +439,7 @@ export class PixelDofPipeline {
     const bw = this.bloomTargetA.width;
     const bh = this.bloomTargetA.height;
     for (let pass = 0; pass < 2; pass++) {
-      const spread = pass === 0 ? 1.35 : 2.6;
+      const spread = pass === 0 ? 1.05 : 1.95;
       this.blurMat.uniforms.uTexelSize.value.set(spread / bw, spread / bh);
 
       this.blurMat.uniforms.tDiffuse.value = this.bloomTargetA.texture;

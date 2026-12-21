@@ -252,6 +252,7 @@ export function createForestCanopyAndFlora(textures) {
     celSteps: 3.0,
     rimStrength: 0.08,
     cameraFadeDist: 3.6,
+    occluderFade: true,
     fogScale: 0.45
   });
 
@@ -267,6 +268,7 @@ export function createForestCanopyAndFlora(textures) {
     celSteps: 4.0,
     rimStrength: 0.12,
     cameraFadeDist: 3.8,
+    occluderFade: true,
     fogScale: 0.4
   });
 
@@ -283,6 +285,7 @@ export function createForestCanopyAndFlora(textures) {
     celSteps: 3.0,
     rimStrength: 0.1,
     cameraFadeDist: 3.6,
+    occluderFade: true,
     fogScale: 0.4
   });
 
@@ -297,7 +300,8 @@ export function createForestCanopyAndFlora(textures) {
     dappleStrength: 0.72,
     celSteps: 4.0,
     rimStrength: 0.16,
-    cameraFadeDist: 2.8
+    cameraFadeDist: 2.8,
+    occluderFade: true
   });
 
   const bgVineMat = createPixelForestMaterial({
@@ -363,7 +367,8 @@ export function createForestCanopyAndFlora(textures) {
   for (let v = 0; v < trunkVariants.length; v++) {
     const subset = allTreeSpecs.filter((t) => t.v === v);
     const inst = new THREE.InstancedMesh(trunkVariants[v], giantBarkMat, subset.length);
-    inst.castShadow = true;
+    // Distant cathedral trunks receive shadow/mist without polluting focal hero shadow map
+    inst.castShadow = false;
     inst.receiveShadow = true;
 
     subset.forEach((t, idx) => {
@@ -533,7 +538,7 @@ export function createForestCanopyAndFlora(textures) {
   }
 
   const floorFernInst = new THREE.InstancedMesh(fernGeo, floorFernMat, fernInstances.length);
-  floorFernInst.castShadow = true;
+  floorFernInst.castShadow = false;
   floorFernInst.receiveShadow = true;
   fernInstances.forEach((e, i) => {
     floorFernInst.setMatrixAt(i, e.matrix);

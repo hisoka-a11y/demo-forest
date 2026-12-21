@@ -18,8 +18,40 @@ export const forestUniforms = {
   uRimColor: { value: new THREE.Vector3(1.05, 1.0, 0.6) },
   uShadowTint: { value: new THREE.Vector3(0.025, 0.055, 0.052) },
   uStarStrength: { value: 0.0 },
-  uCelestialPresence: { value: 1.0 }
+  uCelestialPresence: { value: 1.0 },
+  uFocusTarget: { value: new THREE.Vector3(0, 4, 0) },
+  uFocusFadeStrength: { value: 0.0 },
+  uHeroPoolPos: {
+    value: [
+      new THREE.Vector2(0.5, -0.5),
+      new THREE.Vector2(-4.4, 2.7),
+      new THREE.Vector2(4.2, 0.8)
+    ]
+  },
+  uHeroPoolParams: {
+    value: [
+      new THREE.Vector2(0.055, 1.15),
+      new THREE.Vector2(0.09, 0.98),
+      new THREE.Vector2(0.075, 0.95)
+    ]
+  }
 };
+
+/**
+ * Updates the 3 level-configured sunlit canopy light pools shared by all forest materials.
+ */
+export function setForestHeroPools(pools = []) {
+  for (let i = 0; i < 3; i++) {
+    const p = pools[i];
+    if (p) {
+      forestUniforms.uHeroPoolPos.value[i].set(p.x, p.z);
+      forestUniforms.uHeroPoolParams.value[i].set(p.falloff, p.gain);
+    } else {
+      forestUniforms.uHeroPoolPos.value[i].set(0, 0);
+      forestUniforms.uHeroPoolParams.value[i].set(1.0, 0.0);
+    }
+  }
+}
 
 /**
  * Creates a Three.js MeshLambertMaterial customized via onBeforeCompile for:
@@ -46,6 +78,7 @@ export function createPixelForestMaterial({
   celSteps = 4.0,
   rimStrength = 0.16,
   cameraFadeDist = 0.0,
+  occluderFade = false,
   fogScale = 1.0,
   mossEdgeCutout = false,
   uvAtlasScale = 1.0
@@ -62,20 +95,9 @@ export function createPixelForestMaterial({
 
   const useAtlas = uvAtlasScale < 0.999;
 
-  const cacheKey = [
-    windStrength.toFixed(2),
-    windAxis,
-    subsurface.toFixed(2),
-    dappleStrength.toFixed(2),
-    celSteps.toFixed(1),
-    rimStrength.toFixed(2),
-    cameraFadeDist.toFixed(2),
-    fogScale.toFixed(2),
-    mossEdgeCutout ? 'me1' : 'me0',
-    useAtlas ? `at${uvAtlasScale.toFixed(2)}` : 'at0'
-  ].join('|');
-
-  mat.customProgramCacheKey = () => `pixel-forest-v2-${cacheKey}`;
+  // Cache key only depends on compile-time GLSL switches (all numeric params are runtime uniforms)
+  mat.customProgramCacheKey = () =>
+    `pixel-forest-v3-${mossEdgeCutout ? 'me1' : 'me0'}-${useAtlas ? 'at1' : 'at0'}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = forestUniforms.uTime;
@@ -90,6 +112,10 @@ export function createPixelForestMaterial({
     shader.uniforms.uRimColor = forestUniforms.uRimColor;
     shader.uniforms.uShadowTint = forestUniforms.uShadowTint;
     shader.uniforms.uCelestialPresence = forestUniforms.uCelestialPresence;
+    shader.uniforms.uFocusTarget = forestUniforms.uFocusTarget;
+    shader.uniforms.uFocusFadeStrength = forestUniforms.uFocusFadeStrength;
+    shader.uniforms.uHeroPoolPos = forestUniforms.uHeroPoolPos;
+    shader.uniforms.uHeroPoolParams = forestUniforms.uHeroPoolParams;
 
     shader.uniforms.uWindStrength = { value: windStrength };
     shader.uniforms.uWindSpeed = { value: windSpeed };
@@ -99,6 +125,7 @@ export function createPixelForestMaterial({
     shader.uniforms.uCelSteps = { value: celSteps };
     shader.uniforms.uRimStrength = { value: rimStrength };
     shader.uniforms.uCameraFadeDist = { value: cameraFadeDist };
+    shader.uniforms.uOccluderFade = { value: occluderFade ? 1.0 : 0.0 };
     shader.uniforms.uFogScale = { value: fogScale };
     shader.uniforms.uMossEdgeCutout = { value: mossEdgeCutout ? 1.0 : 0.0 };
     shader.uniforms.uAtlasScale = { value: uvAtlasScale };
@@ -226,11 +253,16 @@ export function createPixelForestMaterial({
         uniform vec3 uRimColor;
         uniform vec3 uShadowTint;
         uniform float uCelestialPresence;
+        uniform vec3 uFocusTarget;
+        uniform float uFocusFadeStrength;
+        uniform vec2 uHeroPoolPos[3];
+        uniform vec2 uHeroPoolParams[3];
         uniform float uSubsurface;
         uniform float uDappleStrength;
         uniform float uCelSteps;
         uniform float uRimStrength;
         uniform float uCameraFadeDist;
+        uniform float uOccluderFade;
         uniform float uFogScale;
         uniform float uMossEdgeCutout;
         varying float vMossEdge;
@@ -264,15 +296,18 @@ export function createPixelForestMaterial({
           float swayZ = cos(t * 0.35 + proj.x * 0.11) * driftAmp + gustPush.y - shimmer * 0.7;
           vec2 p = proj + vec2(swayX, swayZ);
 
-          // Main hero sunbeam shafts stay bright over the two fallen ancient trees & hollow
-          float heroPool1 = exp(-dot(wp.xz - vec2(0.5, -0.5), wp.xz - vec2(0.5, -0.5)) * 0.055);
-          float heroPool2 = exp(-dot(wp.xz - vec2(-4.4, 2.7), wp.xz - vec2(-4.4, 2.7)) * 0.09);
-          float hollowPool = exp(-dot(wp.xz - vec2(4.2, 0.8), wp.xz - vec2(4.2, 0.8)) * 0.075);
+          // Level-configured hero sunbeam light pools over fallen logs & forest hollow
+          float heroBoost = 0.0;
+          for (int i = 0; i < 3; i++) {
+            vec2 dPool = wp.xz - uHeroPoolPos[i];
+            float pool = exp(-dot(dPool, dPool) * uHeroPoolParams[i].x) * uHeroPoolParams[i].y;
+            heroBoost = max(heroBoost, pool);
+          }
 
           float w1 = sin(p.x * 0.42 + p.y * 0.28) * cos(p.y * 0.36 - p.x * 0.21);
           float w2 = sin(p.x * 0.95 - p.y * 0.72 + t * 0.25) * 0.5;
           float forestDapple = smoothstep(-0.25, 0.58, w1 + w2 * 0.45);
-          return clamp(max(forestDapple * 0.88, max(heroPool1 * 1.15, max(heroPool2 * 0.98, hollowPool * 0.95))), 0.18, 1.25);
+          return clamp(max(forestDapple * 0.88, heroBoost), 0.18, 1.25);
         }`
       )
       .replace(
@@ -291,13 +326,32 @@ export function createPixelForestMaterial({
           float camDist = length(vForestWorldPos - cameraPosition);
           float fadeT = smoothstep(uCameraFadeDist * 0.48, uCameraFadeDist, camDist);
           if (fadeT < bayer4x4(gl_FragCoord.xy)) discard;
+        }
+        if (uOccluderFade > 0.5 && uFocusFadeStrength > 0.01) {
+          vec3 seg = uFocusTarget - cameraPosition;
+          float segLen = length(seg);
+          if (segLen > 0.45) {
+            vec3 segDir = seg / segLen;
+            vec3 toFrag = vForestWorldPos - cameraPosition;
+            float along = dot(toFrag, segDir);
+            if (along > 0.04 && along < segLen - 0.32) {
+              vec3 perp = toFrag - segDir * along;
+              float radial = length(perp);
+              float tSeg = along / segLen;
+              float coneR = mix(1.05, 0.58, tSeg);
+              float occl = 1.0 - smoothstep(coneR * 0.42, coneR, radial);
+              float endMask = smoothstep(0.04, 0.35, along) * (1.0 - smoothstep(segLen - 0.85, segLen - 0.32, along));
+              float fadeAmt = occl * endMask * uFocusFadeStrength * 0.94;
+              if (fadeAmt > 0.02 && (1.0 - fadeAmt) < bayer4x4(gl_FragCoord.xy)) discard;
+            }
+          }
         }`
       )
       .replace(
         'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
         `float rawNL = dot( geometryNormal, directLight.direction );
         float dotNL = saturate( rawNL );
-        float dither = (bayer4x4(gl_FragCoord.xy) - 0.5) * (0.65 / max(2.0, uCelSteps));
+        float dither = (bayer4x4(gl_FragCoord.xy) - 0.5) * (0.48 / max(2.0, uCelSteps));
         float dapple = mix(1.0, canopyDapple(vForestWorldPos, uTime), uDappleStrength * uCelestialPresence);
         float litVal = saturate(dotNL * dapple + dither);
         // Painterly quantized pixel-art light bands

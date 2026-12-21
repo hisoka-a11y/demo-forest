@@ -164,7 +164,8 @@ export function createLogFerns(textures, fallenTrees) {
     subsurface: 0.78,
     dappleStrength: 0.68,
     celSteps: 4.0,
-    rimStrength: 0.3
+    rimStrength: 0.3,
+    occluderFade: true
   });
 
   const fiddleMat = createPixelForestMaterial({
@@ -179,7 +180,8 @@ export function createLogFerns(textures, fallenTrees) {
     subsurface: 0.72,
     dappleStrength: 0.65,
     celSteps: 4.0,
-    rimStrength: 0.34
+    rimStrength: 0.34,
+    occluderFade: true
   });
 
   const nestMat = createPixelForestMaterial({
@@ -194,7 +196,8 @@ export function createLogFerns(textures, fallenTrees) {
     subsurface: 0.82,
     dappleStrength: 0.7,
     celSteps: 4.0,
-    rimStrength: 0.32
+    rimStrength: 0.32,
+    occluderFade: true
   });
 
   const ribbonMat = createPixelForestMaterial({
@@ -210,7 +213,8 @@ export function createLogFerns(textures, fallenTrees) {
     subsurface: 0.72,
     dappleStrength: 0.68,
     celSteps: 4.0,
-    rimStrength: 0.26
+    rimStrength: 0.26,
+    occluderFade: true
   });
 
   // =========================================================================

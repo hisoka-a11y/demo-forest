@@ -756,6 +756,7 @@ export function createFallenTrees(textures) {
   group.add(lowerMesh);
 
   // Gnarled exposed roots twisting down from Tree A's underside into the mossy gully
+  const rootMeshes = [];
   for (let r = 0; r < 5; r++) {
     const rt = 0.2 + r * 0.13;
     const base = lowerCurve.getPointAt(rt);
@@ -778,6 +779,7 @@ export function createFallenTrees(textures) {
     );
     rMesh.castShadow = true;
     rMesh.receiveShadow = true;
+    rootMeshes.push(rMesh);
     group.add(rMesh);
   }
 
@@ -904,6 +906,9 @@ export function createFallenTrees(textures) {
 
   return {
     group,
+    walkableMeshes: [upperMesh, lowerMesh, upperMossMantle, lowerMossMantle],
+    barkCollisionMeshes: [upperMesh, lowerMesh, stubMesh, underStubMesh, ...rootMeshes],
+    mossCollisionMeshes: [upperMossMantle, lowerMossMantle, stubMossMantle],
     upperCurve,
     lowerCurve,
     upperRadius,
