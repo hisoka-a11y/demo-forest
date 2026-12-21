@@ -219,14 +219,16 @@ export function createForestSpores({ count = 420 } = {}) {
         if (occ <= 0.001) discard;
 
         vec2 c = gl_PointCoord - 0.5;
-        float r = length(c) * 2.0;
-        if (r > 1.0) discard;
+        float rCircle = length(c) * 2.0;
+        float rSquare = max(abs(c.x), abs(c.y)) * 2.0;
+        float blurT = clamp(vBlur * 1.15, 0.0, 1.0);
+        // In-focus motes read as crisp pixel-art squares/diamonds; out-of-focus dissolve into circular bokeh orbs!
+        float rMetric = mix(mix(rSquare, rCircle, 0.25), rCircle, smoothstep(0.08, 0.45, blurT));
+        if (rMetric > 1.0) discard;
 
-        // In-focus motes have crisp bright golden core; out-of-focus bokeh motes form
-        // creamy, softly feathered translucent lens orbs (no harsh bubble edge)
-        float crispCore = smoothstep(1.0, 0.14, r);
-        float bokehDisc = pow(smoothstep(1.0, 0.18, r), 1.35) * 0.85;
-        float shape = mix(crispCore, bokehDisc, clamp(vBlur * 1.1, 0.0, 1.0));
+        float crispPixel = 1.0 - smoothstep(0.62, 0.96, rMetric);
+        float bokehDisc = pow(smoothstep(1.0, 0.18, rCircle), 1.35) * 0.85;
+        float shape = mix(crispPixel, bokehDisc, blurT);
 
         // Conserve luminous energy when bokeh orb expands
         float energy = mix(0.95, 0.22, clamp(vBlur, 0.0, 1.0));

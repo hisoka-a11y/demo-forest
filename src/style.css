@@ -28,6 +28,28 @@ body {
   cursor: grabbing;
 }
 
+.hud-header,
+.hud-dock {
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+
+body.hud-hidden .hud-header {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+}
+
+body.hud-hidden .hud-dock {
+  opacity: 0;
+  transform: translate(-50%, 16px);
+  pointer-events: none;
+}
+
+body.hud-hidden .optics-panel {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Subtle top-left title & hint */
 .hud-header {
   position: fixed;

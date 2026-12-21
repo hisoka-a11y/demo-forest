@@ -4,7 +4,7 @@ import './style.css';
 
 import { createForestTextures } from './art/pixelTextures.js';
 import { forestUniforms } from './art/forestMaterial.js';
-import { createForestTerrain } from './world/forestTerrain.js';
+import { createForestTerrain, getForestGroundHeight } from './world/forestTerrain.js';
 import { createFallenTrees } from './world/fallenTrees.js';
 import { createLogFerns } from './world/logFerns.js';
 import { createLogFungiAndVines } from './world/logFungiAndVines.js';
@@ -35,7 +35,7 @@ const renderer = new THREE.WebGLRenderer({
   powerPreference: 'high-performance'
 });
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 
@@ -207,11 +207,11 @@ function handleResize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
   renderer.setPixelRatio(dpr);
   renderer.setSize(w, h, false);
   pipeline.resize(w, h, dpr);
+  camera.aspect = pipeline.getAspect();
+  camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', handleResize);
 handleResize();
@@ -338,6 +338,8 @@ window.forestLucas = {
   controller: lucasCtrl,
   setVariant: applyLucasVariant,
   setAction: applyLucasAction,
+  beginCharge: () => lucasCtrl.beginJumpCharge(),
+  releaseCharge: () => lucasCtrl.releaseJumpCharge(),
   jump: () => lucasCtrl.triggerJump(),
   getState: () => lucasCtrl.getState()
 };
@@ -384,6 +386,8 @@ function applyPixelScale(v) {
   ctrlPixel.value = String(v);
   valPixel.textContent = `${v} px`;
   pipeline.setPixelScale(v);
+  camera.aspect = pipeline.getAspect();
+  camera.updateProjectionMatrix();
 }
 
 function applyDof(v) {
@@ -573,6 +577,7 @@ window.forestTime = {
 };
 
 function resetSceneAndParams() {
+  document.body.classList.remove('hud-hidden');
   applyPixelScale(DEFAULT_SETTINGS.pixelScale);
   applyDof(DEFAULT_SETTINGS.dofPercent);
   applyBeams(DEFAULT_SETTINGS.beamsPercent);
@@ -598,44 +603,51 @@ ctrlBeams.addEventListener('input', () => applyBeams(Number(ctrlBeams.value)));
 ctrlBloom.addEventListener('input', () => applyBloom(Number(ctrlBloom.value)));
 ctrlWind.addEventListener('input', () => applyWind(Number(ctrlWind.value)));
 
-// Keyboard shortcuts:
-// - WASD: global Lucas crawling across both fallen logs
-// - Space: Lucas forward / cross-log heroic pounce
+// Keyboard shortcuts (using physical `e.code` so Chinese IME / non-QWERTY layouts never break):
+// - WASD: global Lucas crawling (or aim steering while charging Space)
+// - Space: short tap = snappy hop; hold = charge with parabolic arc & cross-log landing preview
 // - Arrow keys: gentle camera panning
-// - 1-5 presets, M sound toggle, R full reset
+// - 1-5 presets, M sound toggle, H hide/show HUD, R full reset
 const lucasKeysDown = new Set();
 const panKeysDown = new Set();
 window.addEventListener('keydown', (e) => {
   if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
-  const k = e.key.toLowerCase();
-  if (e.code === 'Space') {
+  const code = e.code;
+  if (code === 'Space') {
     e.preventDefault();
-    lucasCtrl.triggerJump();
+    if (!e.repeat) lucasCtrl.beginJumpCharge();
     return;
   }
-  if (k === '1') selectPreset('overview');
-  else if (k === '2') selectPreset('macro');
-  else if (k === '3') selectPreset('elevation');
-  else if (k === '4') selectPreset('aerial');
-  else if (k === '5') selectPreset('lucas');
-  else if (k === 'r') resetSceneAndParams();
-  else if (k === 'm') syncSoundUI(forestAudio.toggle());
-  else if (['w', 'a', 's', 'd'].includes(k)) {
-    lucasKeysDown.add(k);
-  } else if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-    panKeysDown.add(k);
+  if (code === 'Digit1') selectPreset('overview');
+  else if (code === 'Digit2') selectPreset('macro');
+  else if (code === 'Digit3') selectPreset('elevation');
+  else if (code === 'Digit4') selectPreset('aerial');
+  else if (code === 'Digit5') selectPreset('lucas');
+  else if (code === 'KeyR') resetSceneAndParams();
+  else if (code === 'KeyM') syncSoundUI(forestAudio.toggle());
+  else if (code === 'KeyH') document.body.classList.toggle('hud-hidden');
+  else if (code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD') {
+    lucasKeysDown.add(code);
+  } else if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight') {
+    panKeysDown.add(code);
     activeTransition = null;
     followLucas = false;
   }
 });
 window.addEventListener('keyup', (e) => {
-  const k = e.key.toLowerCase();
-  lucasKeysDown.delete(k);
-  panKeysDown.delete(k);
+  const code = e.code;
+  if (code === 'Space') {
+    e.preventDefault();
+    lucasCtrl.releaseJumpCharge();
+    return;
+  }
+  lucasKeysDown.delete(code);
+  panKeysDown.delete(code);
 });
 window.addEventListener('blur', () => {
   lucasKeysDown.clear();
   panKeysDown.clear();
+  lucasCtrl.cancelJumpCharge();
 });
 
 // =========================================================================
@@ -647,6 +659,10 @@ const rightVec = new THREE.Vector3();
 const moveDelta = new THREE.Vector3();
 const lucasFollowTarget = new THREE.Vector3();
 const followDelta = new THREE.Vector3();
+const camSpringRaycaster = new THREE.Raycaster();
+const camSpringDir = new THREE.Vector3();
+const camSpringDesired = new THREE.Vector3();
+let focusFadeStrength = 0;
 
 // Ensure initial frame strictly reflects DEFAULT_SETTINGS.timeKey ('noon')
 applyTimeOfDayState(currentTimeState, 0);
@@ -761,7 +777,37 @@ function animate() {
     followDelta.subVectors(lucasFollowTarget, controls.target).multiplyScalar(followAlpha);
     controls.target.add(followDelta);
     camera.position.add(followDelta);
+
+    // Gentle spring-arm clearance: prevents camera from clipping inside fallen trunk bark or ground
+    if (!userInteracting) {
+      camSpringDir.subVectors(camera.position, lucasFollowTarget);
+      const camDist = camSpringDir.length();
+      if (camDist > 0.6) {
+        camSpringDir.divideScalar(camDist);
+        camSpringRaycaster.set(lucasFollowTarget, camSpringDir);
+        camSpringRaycaster.near = 0.25;
+        camSpringRaycaster.far = camDist;
+        const hits = camSpringRaycaster.intersectObjects(fallenTrees.walkableMeshes, false);
+        if (hits.length > 0 && hits[0].distance < camDist - 0.18) {
+          const safeDist = Math.max(2.15, hits[0].distance - 0.35);
+          camSpringDesired.copy(lucasFollowTarget).addScaledVector(camSpringDir, safeDist);
+          camSpringDesired.y += 0.42;
+          camera.position.lerp(camSpringDesired, 1.0 - Math.exp(-dt * 6.0));
+        }
+      }
+      const minFloorY = getForestGroundHeight(camera.position.x, camera.position.z) + 0.75;
+      if (camera.position.y < minFloorY) {
+        camera.position.y = THREE.MathUtils.lerp(camera.position.y, minFloorY, 1.0 - Math.exp(-dt * 8.0));
+      }
+    }
   }
+
+  // Smooth Bayer dither fade for ferns/foliage standing strictly between camera and Lucas in "5 卢卡斯" mode
+  lucasCtrl.getLookTarget(lucasFollowTarget);
+  const fadeTarget = followLucas || activePreset === 'lucas' ? 1.0 : 0.0;
+  focusFadeStrength = THREE.MathUtils.lerp(focusFadeStrength, fadeTarget, 1.0 - Math.exp(-dt * 8.0));
+  forestUniforms.uFocusTarget.value.copy(lucasFollowTarget);
+  forestUniforms.uFocusFadeStrength.value = focusFadeStrength;
 
   // Smooth Arrow-key panning relative to camera horizontal view
   if (panKeysDown.size > 0) {
@@ -772,10 +818,10 @@ function animate() {
 
     moveDelta.set(0, 0, 0);
     const speed = 5.5 * dt;
-    if (panKeysDown.has('arrowup')) moveDelta.addScaledVector(forwardVec, speed);
-    if (panKeysDown.has('arrowdown')) moveDelta.addScaledVector(forwardVec, -speed);
-    if (panKeysDown.has('arrowright')) moveDelta.addScaledVector(rightVec, speed);
-    if (panKeysDown.has('arrowleft')) moveDelta.addScaledVector(rightVec, -speed);
+    if (panKeysDown.has('ArrowUp')) moveDelta.addScaledVector(forwardVec, speed);
+    if (panKeysDown.has('ArrowDown')) moveDelta.addScaledVector(forwardVec, -speed);
+    if (panKeysDown.has('ArrowRight')) moveDelta.addScaledVector(rightVec, speed);
+    if (panKeysDown.has('ArrowLeft')) moveDelta.addScaledVector(rightVec, -speed);
 
     camera.position.add(moveDelta);
     controls.target.add(moveDelta);

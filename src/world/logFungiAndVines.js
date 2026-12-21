@@ -557,16 +557,16 @@ export function createLogFungiAndVines(textures, fallenTrees) {
   if (umbrellaInst.instanceColor) umbrellaInst.instanceColor.needsUpdate = true;
   group.add(umbrellaInst);
 
-  // Subtle localized bioluminescent PointLights at the 3 Mycena crevices (completely off by day,
-  // softly illuminating nearby damp bark & bracket undersides with aqua-cyan fairy light at night!)
+  // Localized bioluminescent PointLights at the 3 Mycena crevices (completely off by day,
+  // casting genuine cyan-emerald fairy light pools onto nearby damp bark & bracket undersides at night!)
   const fungiGlowSpots = [
-    { pt: getPoint('upper', 0.59, -0.46), baseInt: 1.15, radius: 5.2, phase: 0.2 },
-    { pt: getPoint('lower', 0.395, -0.56), baseInt: 0.92, radius: 4.5, phase: 2.1 },
-    { pt: getPoint('upper', 0.805, -0.42), baseInt: 0.82, radius: 4.4, phase: 4.0 }
+    { pt: getPoint('upper', 0.59, -0.46), baseInt: 2.8, radius: 6.2, phase: 0.2 },
+    { pt: getPoint('lower', 0.395, -0.56), baseInt: 2.3, radius: 5.4, phase: 2.1 },
+    { pt: getPoint('upper', 0.805, -0.42), baseInt: 2.1, radius: 5.2, phase: 4.0 }
   ];
   const fungiGlowLights = fungiGlowSpots.map((spot) => {
-    const light = new THREE.PointLight('#64ffe8', 0.0, spot.radius, 1.9);
-    light.position.copy(spot.pt.barkPos).addScaledVector(spot.pt.normal, 0.32);
+    const light = new THREE.PointLight('#58ffe4', 0.0, spot.radius, 1.45);
+    light.position.copy(spot.pt.barkPos).addScaledVector(spot.pt.normal, 0.38);
     group.add(light);
     return { light, baseInt: spot.baseInt, phase: spot.phase };
   });
@@ -749,21 +749,22 @@ export function createLogFungiAndVines(textures, fallenTrees) {
   // =========================================================================
   const rootAnchors = [
     // Hanging gracefully beneath Upper Log's high right canyon arch into sunlit air
-    { pos: getPoint('upper', 0.655, -Math.PI * 0.45).barkPos, len: 2.85, rad: 0.03 },
-    { pos: getPoint('upper', 0.685, -Math.PI * 0.52).barkPos, len: 2.15, rad: 0.024 },
-    { pos: getPoint('upper', 0.735, -Math.PI * 0.42).barkPos, len: 3.35, rad: 0.032 },
-    { pos: getPoint('upper', 0.765, -Math.PI * 0.58).barkPos, len: 2.4, rad: 0.024 },
-    { pos: getPoint('upper', 0.805, -Math.PI * 0.46).barkPos, len: 3.1, rad: 0.029 },
-    { pos: getPoint('upper', 0.84, -Math.PI * 0.54).barkPos, len: 2.25, rad: 0.025 },
-    { pos: getPoint('upper', 0.885, -Math.PI * 0.48).barkPos, len: 2.65, rad: 0.026 },
+    // Radii >= 0.036 ensure continuous crisp pixel-art strands without sub-pixel dashed breaks
+    { pos: getPoint('upper', 0.655, -Math.PI * 0.45).barkPos, len: 2.85, rad: 0.044 },
+    { pos: getPoint('upper', 0.685, -Math.PI * 0.52).barkPos, len: 2.15, rad: 0.038 },
+    { pos: getPoint('upper', 0.735, -Math.PI * 0.42).barkPos, len: 3.35, rad: 0.046 },
+    { pos: getPoint('upper', 0.765, -Math.PI * 0.58).barkPos, len: 2.4, rad: 0.038 },
+    { pos: getPoint('upper', 0.805, -Math.PI * 0.46).barkPos, len: 3.1, rad: 0.042 },
+    { pos: getPoint('upper', 0.84, -Math.PI * 0.54).barkPos, len: 2.25, rad: 0.038 },
+    { pos: getPoint('upper', 0.885, -Math.PI * 0.48).barkPos, len: 2.65, rad: 0.04 },
     // Delicate fine threads dripping from the lowest curves of the hanging right lianas!
-    { pos: mainRightLiana.getPointAt(0.42), len: 1.65, rad: 0.022 },
-    { pos: mainRightLiana.getPointAt(0.56), len: 2.1, rad: 0.024 },
-    { pos: mainRightLiana.getPointAt(0.67), len: 1.45, rad: 0.02 },
-    { pos: innerRightLiana.getPointAt(0.5), len: 1.85, rad: 0.022 },
+    { pos: mainRightLiana.getPointAt(0.42), len: 1.65, rad: 0.036 },
+    { pos: mainRightLiana.getPointAt(0.56), len: 2.1, rad: 0.038 },
+    { pos: mainRightLiana.getPointAt(0.67), len: 1.45, rad: 0.036 },
+    { pos: innerRightLiana.getPointAt(0.5), len: 1.85, rad: 0.036 },
     // 2 sparse backlit threads dipping beneath Upper Log's sunlit belly to catch golden Tyndall rim light
-    { pos: getPoint('upper', 0.46, -Math.PI * 0.55).barkPos, len: 1.95, rad: 0.024 },
-    { pos: getPoint('upper', 0.515, -Math.PI * 0.48).barkPos, len: 1.55, rad: 0.022 }
+    { pos: getPoint('upper', 0.46, -Math.PI * 0.55).barkPos, len: 1.95, rad: 0.038 },
+    { pos: getPoint('upper', 0.515, -Math.PI * 0.48).barkPos, len: 1.55, rad: 0.036 }
   ];
 
   rootAnchors.forEach((a, idx) => {

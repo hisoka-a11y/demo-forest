@@ -904,6 +904,7 @@ export function createFallenTrees(textures) {
 
   return {
     group,
+    walkableMeshes: [upperMesh, lowerMesh, upperMossMantle, lowerMossMantle],
     upperCurve,
     lowerCurve,
     upperRadius,
