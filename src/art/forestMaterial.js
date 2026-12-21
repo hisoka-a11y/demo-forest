@@ -20,8 +20,38 @@ export const forestUniforms = {
   uStarStrength: { value: 0.0 },
   uCelestialPresence: { value: 1.0 },
   uFocusTarget: { value: new THREE.Vector3(0, 4, 0) },
-  uFocusFadeStrength: { value: 0.0 }
+  uFocusFadeStrength: { value: 0.0 },
+  uHeroPoolPos: {
+    value: [
+      new THREE.Vector2(0.5, -0.5),
+      new THREE.Vector2(-4.4, 2.7),
+      new THREE.Vector2(4.2, 0.8)
+    ]
+  },
+  uHeroPoolParams: {
+    value: [
+      new THREE.Vector2(0.055, 1.15),
+      new THREE.Vector2(0.09, 0.98),
+      new THREE.Vector2(0.075, 0.95)
+    ]
+  }
 };
+
+/**
+ * Updates the 3 level-configured sunlit canopy light pools shared by all forest materials.
+ */
+export function setForestHeroPools(pools = []) {
+  for (let i = 0; i < 3; i++) {
+    const p = pools[i];
+    if (p) {
+      forestUniforms.uHeroPoolPos.value[i].set(p.x, p.z);
+      forestUniforms.uHeroPoolParams.value[i].set(p.falloff, p.gain);
+    } else {
+      forestUniforms.uHeroPoolPos.value[i].set(0, 0);
+      forestUniforms.uHeroPoolParams.value[i].set(1.0, 0.0);
+    }
+  }
+}
 
 /**
  * Creates a Three.js MeshLambertMaterial customized via onBeforeCompile for:
@@ -84,6 +114,8 @@ export function createPixelForestMaterial({
     shader.uniforms.uCelestialPresence = forestUniforms.uCelestialPresence;
     shader.uniforms.uFocusTarget = forestUniforms.uFocusTarget;
     shader.uniforms.uFocusFadeStrength = forestUniforms.uFocusFadeStrength;
+    shader.uniforms.uHeroPoolPos = forestUniforms.uHeroPoolPos;
+    shader.uniforms.uHeroPoolParams = forestUniforms.uHeroPoolParams;
 
     shader.uniforms.uWindStrength = { value: windStrength };
     shader.uniforms.uWindSpeed = { value: windSpeed };
@@ -223,6 +255,8 @@ export function createPixelForestMaterial({
         uniform float uCelestialPresence;
         uniform vec3 uFocusTarget;
         uniform float uFocusFadeStrength;
+        uniform vec2 uHeroPoolPos[3];
+        uniform vec2 uHeroPoolParams[3];
         uniform float uSubsurface;
         uniform float uDappleStrength;
         uniform float uCelSteps;
@@ -262,15 +296,18 @@ export function createPixelForestMaterial({
           float swayZ = cos(t * 0.35 + proj.x * 0.11) * driftAmp + gustPush.y - shimmer * 0.7;
           vec2 p = proj + vec2(swayX, swayZ);
 
-          // Main hero sunbeam shafts stay bright over the two fallen ancient trees & hollow
-          float heroPool1 = exp(-dot(wp.xz - vec2(0.5, -0.5), wp.xz - vec2(0.5, -0.5)) * 0.055);
-          float heroPool2 = exp(-dot(wp.xz - vec2(-4.4, 2.7), wp.xz - vec2(-4.4, 2.7)) * 0.09);
-          float hollowPool = exp(-dot(wp.xz - vec2(4.2, 0.8), wp.xz - vec2(4.2, 0.8)) * 0.075);
+          // Level-configured hero sunbeam light pools over fallen logs & forest hollow
+          float heroBoost = 0.0;
+          for (int i = 0; i < 3; i++) {
+            vec2 dPool = wp.xz - uHeroPoolPos[i];
+            float pool = exp(-dot(dPool, dPool) * uHeroPoolParams[i].x) * uHeroPoolParams[i].y;
+            heroBoost = max(heroBoost, pool);
+          }
 
           float w1 = sin(p.x * 0.42 + p.y * 0.28) * cos(p.y * 0.36 - p.x * 0.21);
           float w2 = sin(p.x * 0.95 - p.y * 0.72 + t * 0.25) * 0.5;
           float forestDapple = smoothstep(-0.25, 0.58, w1 + w2 * 0.45);
-          return clamp(max(forestDapple * 0.88, max(heroPool1 * 1.15, max(heroPool2 * 0.98, hollowPool * 0.95))), 0.18, 1.25);
+          return clamp(max(forestDapple * 0.88, heroBoost), 0.18, 1.25);
         }`
       )
       .replace(
