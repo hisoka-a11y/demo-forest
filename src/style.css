@@ -138,6 +138,76 @@ body {
   color: #dcfffb;
 }
 
+.sound-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sound-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+}
+
+.sound-bars i {
+  display: block;
+  width: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.55;
+  transition: height 0.22s ease, opacity 0.22s ease;
+}
+
+.sound-bars i:nth-child(1) {
+  height: 4px;
+}
+
+.sound-bars i:nth-child(2) {
+  height: 7px;
+}
+
+.sound-bars i:nth-child(3) {
+  height: 5px;
+}
+
+.sound-btn.active {
+  background: rgba(164, 232, 134, 0.24);
+  border-color: rgba(206, 250, 152, 0.52);
+  color: #f6ffe2;
+}
+
+.sound-btn.active .sound-bars i {
+  opacity: 0.95;
+  animation: soundBreath 2.2s ease-in-out infinite;
+}
+
+.sound-btn.active .sound-bars i:nth-child(1) {
+  animation-duration: 2.3s;
+  animation-delay: 0s;
+}
+
+.sound-btn.active .sound-bars i:nth-child(2) {
+  animation-duration: 1.85s;
+  animation-delay: 0.35s;
+}
+
+.sound-btn.active .sound-bars i:nth-child(3) {
+  animation-duration: 2.6s;
+  animation-delay: 0.7s;
+}
+
+@keyframes soundBreath {
+  0%,
+  100% {
+    height: 3px;
+  }
+  50% {
+    height: 10px;
+  }
+}
+
 /* Collapsible Optics Controls Popover */
 .optics-panel {
   position: fixed;
@@ -145,6 +215,8 @@ body {
   left: 50%;
   transform: translateX(-50%);
   width: 280px;
+  max-height: calc(100vh - 104px);
+  overflow-y: auto;
   padding: 14px 16px;
   border-radius: 16px;
   background: rgba(15, 29, 25, 0.78);
@@ -330,7 +402,7 @@ input[type="range"]:focus-visible {
     display: none;
   }
   .hud-dock {
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   }
   .pill-btn {
     padding: 6px 9px;

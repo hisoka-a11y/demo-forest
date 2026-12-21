@@ -30,12 +30,16 @@
       </div>
       <div class="dock-divider"></div>
       <button class="pill-btn" id="btn-optics" aria-expanded="false">光学参数</button>
+      <button class="pill-btn sound-btn" id="btn-sound" aria-pressed="false" title="开启 / 关闭森林配乐与自然环境声 (M)">
+        <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>林音</span>
+      </button>
       <button class="pill-btn icon-btn" id="btn-reset" title="重置视角与参数 (R)">重置</button>
     </div>
 
     <aside class="optics-panel hidden" id="optics-panel">
       <div class="panel-head">
-        <span>画面与光学参数</span>
+        <span>画面与声景参数</span>
         <button class="close-btn" id="btn-close-optics" aria-label="关闭">×</button>
       </div>
 
@@ -98,6 +102,24 @@
           <span id="val-timespeed">1.0×</span>
         </div>
         <input id="ctrl-timespeed" type="range" min="0.5" max="5" step="0.5" value="1" />
+      </label>
+
+      <div class="panel-divider"></div>
+
+      <label class="slider-row is-dimmed" id="row-bgm">
+        <div class="slider-label">
+          <span>背景音乐</span>
+          <span id="val-bgm">75%</span>
+        </div>
+        <input id="ctrl-bgm" type="range" min="0" max="100" step="5" value="75" />
+      </label>
+
+      <label class="slider-row is-dimmed" id="row-ambience">
+        <div class="slider-label">
+          <span>森林环境声</span>
+          <span id="val-ambience">80%</span>
+        </div>
+        <input id="ctrl-ambience" type="range" min="0" max="100" step="5" value="80" />
       </label>
     </aside>
 

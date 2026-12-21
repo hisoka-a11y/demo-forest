@@ -12,6 +12,7 @@ import { createForestSkyDome, createForestCanopyAndFlora } from './world/forestC
 import { createFallingLeaves } from './world/fallingLeaves.js';
 import { createTyndallBeams } from './atmosphere/tyndallBeams.js';
 import { createForestSpores } from './atmosphere/forestSpores.js';
+import { createForestAudio } from './atmosphere/forestAudio.js';
 import {
   TIME_PRESETS,
   cloneTimeState,
@@ -154,8 +155,17 @@ const DEFAULT_SETTINGS = {
   windPercent: 100,
   timeKey: 'noon',
   timeFlow: false,
-  timeSpeed: 1.0
+  timeSpeed: 1.0,
+  bgmPercent: 75,
+  ambiencePercent: 80
 };
+
+const forestAudio = createForestAudio({
+  bgmUrl: `${import.meta.env.BASE_URL}audio/the-ancient-canopy.mp3`,
+  defaultBgmVolume: DEFAULT_SETTINGS.bgmPercent / 100,
+  defaultAmbienceVolume: DEFAULT_SETTINGS.ambiencePercent / 100
+});
+window.forestAudio = forestAudio;
 
 // High-res Volumetric Atmosphere Overlay (depth-occluded against the low-res pixel scene!)
 const tyndall = createTyndallBeams({ sunDir });
@@ -255,6 +265,13 @@ const ctrlTimeSpeed = document.getElementById('ctrl-timespeed');
 const valTimeSpeed = document.getElementById('val-timespeed');
 const valClock = document.getElementById('val-clock');
 const rowTimeSpeed = document.getElementById('row-timespeed');
+const btnSound = document.getElementById('btn-sound');
+const ctrlBgm = document.getElementById('ctrl-bgm');
+const valBgm = document.getElementById('val-bgm');
+const rowBgm = document.getElementById('row-bgm');
+const ctrlAmbience = document.getElementById('ctrl-ambience');
+const valAmbience = document.getElementById('val-ambience');
+const rowAmbience = document.getElementById('row-ambience');
 
 let windIntensity = DEFAULT_SETTINGS.windPercent / 100;
 let timeFlowEnabled = DEFAULT_SETTINGS.timeFlow;
@@ -294,6 +311,32 @@ function applyWind(v) {
   spores.uniforms.uWindIntensity.value = windIntensity;
 }
 
+function syncSoundUI(isOn) {
+  btnSound.classList.toggle('active', isOn);
+  btnSound.setAttribute('aria-pressed', String(isOn));
+  rowBgm.classList.toggle('is-dimmed', !isOn);
+  rowAmbience.classList.toggle('is-dimmed', !isOn);
+}
+
+function applyBgmVolume(v) {
+  ctrlBgm.value = String(v);
+  valBgm.textContent = `${v}%`;
+  forestAudio.setBgmVolume(v / 100);
+}
+
+function applyAmbienceVolume(v) {
+  ctrlAmbience.value = String(v);
+  valAmbience.textContent = `${v}%`;
+  forestAudio.setAmbienceVolume(v / 100);
+}
+
+btnSound.addEventListener('click', () => {
+  const isOn = forestAudio.toggle();
+  syncSoundUI(isOn);
+});
+ctrlBgm.addEventListener('input', () => applyBgmVolume(Number(ctrlBgm.value)));
+ctrlAmbience.addEventListener('input', () => applyAmbienceVolume(Number(ctrlAmbience.value)));
+
 // =========================================================================
 // 4B. TIME-OF-DAY STATE & SMOOTH TRANSITIONS (READY FOR FUTURE REAL-TIME SYNC)
 // =========================================================================
@@ -325,7 +368,7 @@ function applyTimeSpeed(speed) {
   valTimeSpeed.textContent = `${speed.toFixed(1)}×`;
 }
 
-function applyTimeOfDayState(state, elapsed = 0) {
+function applyTimeOfDayState(state, elapsed = 0, musicBreath = 0) {
   // 1. Directional sun/moon light + shared shader sun vector + volumetric Tyndall beam angle
   forestUniforms.uSunDir.value.copy(state.sunDir);
   sunLight.position.copy(state.sunDir).multiplyScalar(34);
@@ -333,7 +376,7 @@ function applyTimeOfDayState(state, elapsed = 0) {
   sunLight.intensity = state.sunIntensity;
   tyndall.setSunDirection(state.sunDir);
 
-  // 2. Hemisphere & local bounce lights (with living breath pulse)
+  // 2. Hemisphere & local bounce lights (with living breath pulse + ultra-gentle music sigh)
   hemiLight.color.copy(state.hemiSky);
   hemiLight.groundColor.copy(state.hemiGround);
   hemiLight.intensity = state.hemiIntensity;
@@ -341,9 +384,9 @@ function applyTimeOfDayState(state, elapsed = 0) {
   const upperBreath = 1.0 + Math.sin(elapsed * 0.9) * 0.095;
   const lowerBreath = 1.0 + Math.cos(elapsed * 0.78 + 1.1) * 0.105;
   heroBounceUpper.color.copy(state.bounceUpperColor);
-  heroBounceUpper.intensity = state.bounceUpperIntensity * upperBreath;
+  heroBounceUpper.intensity = state.bounceUpperIntensity * upperBreath * (1.0 + musicBreath * 0.055);
   heroBounceLower.color.copy(state.bounceLowerColor);
-  heroBounceLower.intensity = state.bounceLowerIntensity * lowerBreath;
+  heroBounceLower.intensity = state.bounceLowerIntensity * lowerBreath * (1.0 + musicBreath * 0.045);
   hollowBounce.color.copy(state.bounceHollowColor);
   hollowBounce.intensity = state.bounceHollowIntensity;
 
@@ -358,25 +401,25 @@ function applyTimeOfDayState(state, elapsed = 0) {
   forestUniforms.uStarStrength.value = state.starStrength;
   forestUniforms.uCelestialPresence.value = state.celestialPresence;
 
-  // 4. Tyndall sunbeam / moonbeam color & intensity scaling
-  tyndall.uniforms.uTimeScale.value = state.beamScale;
+  // 4. Tyndall sunbeam / moonbeam color & intensity scaling (glacial +0..8.5% crescendo warmth, zero strobe!)
+  tyndall.uniforms.uTimeScale.value = state.beamScale * (1.0 + musicBreath * 0.085);
   tyndall.uniforms.uTimeWarmColor.value.copy(state.beamWarmTint);
   tyndall.uniforms.uTimeTipColor.value.copy(state.beamTipTint);
 
   // 5. Daytime dust -> nocturnal fireflies & bioluminescent Mycena mushrooms
   spores.uniforms.uNightFactor.value = state.sporeNightFactor;
   spores.uniforms.uDayTint.value.copy(state.sporeDayTint);
-  spores.uniforms.uGlowBoost.value = state.sporeGlowBoost;
+  spores.uniforms.uGlowBoost.value = state.sporeGlowBoost * (1.0 + musicBreath * 0.14);
   fallingLeaves.setNightFactor(state.sporeNightFactor);
   if (logFungiAndVines.userData.updateFungiGlow) {
-    logFungiAndVines.userData.updateFungiGlow(state.fungiGlow, elapsed);
+    logFungiAndVines.userData.updateFungiGlow(state.fungiGlow * (1.0 + musicBreath * 0.12), elapsed);
   }
 
   // 6. Camera / Post-processing filmic color grade, exposure, bloom & vignette
   pipeline.clearColor.copy(state.skyClear);
   pipeline.exposure = state.exposure;
   pipeline.bloomThreshold = state.bloomThreshold;
-  pipeline.bloomBoost = state.bloomBoost;
+  pipeline.bloomBoost = state.bloomBoost * (1.0 + musicBreath * 0.075);
   pipeline.gradeShadow.copy(state.gradeShadow);
   pipeline.gradeHighlight.copy(state.gradeHighlight);
   pipeline.vignetteMin = state.vignetteMin;
@@ -433,6 +476,8 @@ function resetSceneAndParams() {
   applyBeams(DEFAULT_SETTINGS.beamsPercent);
   applyBloom(DEFAULT_SETTINGS.bloomPercent);
   applyWind(DEFAULT_SETTINGS.windPercent);
+  applyBgmVolume(DEFAULT_SETTINGS.bgmPercent);
+  applyAmbienceVolume(DEFAULT_SETTINGS.ambiencePercent);
   applyTimeFlow(DEFAULT_SETTINGS.timeFlow);
   applyTimeSpeed(DEFAULT_SETTINGS.timeSpeed);
   selectTimePreset(DEFAULT_SETTINGS.timeKey);
@@ -457,6 +502,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === '3') selectPreset('elevation');
   else if (k === '4') selectPreset('aerial');
   else if (k === 'r') resetSceneAndParams();
+  else if (k === 'm') syncSoundUI(forestAudio.toggle());
   else if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
     keysDown.add(k);
     activeTransition = null;
@@ -531,10 +577,23 @@ function animate() {
       syncTimeButtons(nearestKey);
     }
   }
-  applyTimeOfDayState(currentTimeState, elapsed);
-
   // Update live world & atmosphere time + unified breeze field uniforms (modulated by time-of-day cadence)
   const effectiveWind = windIntensity * currentTimeState.windMultiplier;
+  const distToFocus = camera.position.distanceTo(controls.target);
+
+  // Sync Ori-style adaptive soundscape (wind gusts, camera acoustic DOF, day/night wildlife)
+  const musicBreath = forestAudio.update(dt, {
+    elapsed,
+    effectiveWind,
+    cameraDistance: distToFocus,
+    targetX: controls.target.x,
+    targetZ: controls.target.z,
+    nightFactor: currentTimeState.sporeNightFactor,
+    hour24: currentHour
+  });
+
+  applyTimeOfDayState(currentTimeState, elapsed, musicBreath);
+
   forestUniforms.uTime.value = elapsed;
   forestUniforms.uWindIntensity.value = effectiveWind;
   tyndall.uniforms.uTime.value = elapsed;
@@ -580,8 +639,8 @@ function animate() {
   skyDome.position.copy(camera.position);
 
   // Dynamic auto-focus keeps the two fallen ancient trees razor-sharp across every zoom & orbit
-  const distToFocus = camera.position.distanceTo(controls.target);
-  pipeline.focusDistance = THREE.MathUtils.lerp(pipeline.focusDistance, distToFocus, Math.min(1, dt * 8.0));
+  const postDistToFocus = camera.position.distanceTo(controls.target);
+  pipeline.focusDistance = THREE.MathUtils.lerp(pipeline.focusDistance, postDistToFocus, Math.min(1, dt * 8.0));
   pipeline.focusRange = THREE.MathUtils.lerp(pipeline.focusRange, targetFocusRange, Math.min(1, dt * 4.0));
 
   // Render full HD-2D Pixel + Tilt-Shift DOF + Tyndall Sunbeams + Bokeh Spores pipeline
