@@ -8,8 +8,9 @@ import { createForestTerrain } from './world/forestTerrain.js';
 import { createFallenTrees } from './world/fallenTrees.js';
 import { createLogFerns } from './world/logFerns.js';
 import { createLogFungiAndVines } from './world/logFungiAndVines.js';
-import { createForestSkyDome, createForestCanopyAndFlora } from './world/forestCanopy.js';
+import { createForestCanopyAndFlora, createForestSkyDome } from './world/forestCanopy.js';
 import { createFallingLeaves } from './world/fallingLeaves.js';
+import { createLucasController } from './world/lucasController.js';
 import { createTyndallBeams } from './atmosphere/tyndallBeams.js';
 import { createForestSpores } from './atmosphere/forestSpores.js';
 import { createForestAudio } from './atmosphere/forestAudio.js';
@@ -78,7 +79,7 @@ controls.dampingFactor = 0.065;
 controls.rotateSpeed = 0.65;
 controls.panSpeed = 0.6;
 controls.zoomSpeed = 0.8;
-controls.minDistance = 9.0;
+controls.minDistance = 2.1;
 controls.maxDistance = 42.0;
 controls.minPolarAngle = 0.32; // Prevent straight-down gimbal flip
 controls.maxPolarAngle = 1.38; // Prevent going underground
@@ -147,6 +148,21 @@ worldScene.add(canopyAndFlora);
 const fallingLeaves = createFallingLeaves(textures, fallenTrees);
 worldScene.add(fallingLeaves.group);
 
+// Protagonist Jumping Spider Lucas V3 with dual-log WASD crawling & Spacebar pounce!
+const lucasCtrl = createLucasController(fallenTrees, {
+  logId: 'upper',
+  t: 0.675,
+  dTheta: -0.08,
+  yaw: 0.15,
+  scale: 0.72,
+  variant: 'orange',
+  action: 'idle'
+});
+const spiderLucas = lucasCtrl.spider;
+worldScene.add(lucasCtrl.group);
+
+CAMERA_PRESETS.lucas = lucasCtrl.getCloseupCameraPose();
+
 const DEFAULT_SETTINGS = {
   pixelScale: 3,
   dofPercent: 105,
@@ -157,7 +173,9 @@ const DEFAULT_SETTINGS = {
   timeFlow: false,
   timeSpeed: 1.0,
   bgmPercent: 75,
-  ambiencePercent: 80
+  ambiencePercent: 80,
+  lucasVariant: 'orange',
+  lucasAction: 'idle'
 };
 
 const forestAudio = createForestAudio({
@@ -204,6 +222,8 @@ handleResize();
 let activeTransition = null;
 let targetFocusRange = CAMERA_PRESETS.overview.focusRange;
 let userInteracting = false;
+let activePreset = 'overview';
+let followLucas = false;
 
 controls.addEventListener('start', () => {
   activeTransition = null;
@@ -214,8 +234,14 @@ controls.addEventListener('end', () => {
 });
 
 function selectPreset(key) {
+  if (key === 'lucas') {
+    // Dynamically target wherever Lucas currently crawled or jumped!
+    CAMERA_PRESETS.lucas = lucasCtrl.getCloseupCameraPose();
+  }
   const preset = CAMERA_PRESETS[key];
   if (!preset) return;
+  activePreset = key;
+  followLucas = key === 'lucas';
   activeTransition = {
     startPos: camera.position.clone(),
     endPos: preset.pos.clone(),
@@ -272,6 +298,82 @@ const rowBgm = document.getElementById('row-bgm');
 const ctrlAmbience = document.getElementById('ctrl-ambience');
 const valAmbience = document.getElementById('val-ambience');
 const rowAmbience = document.getElementById('row-ambience');
+const lucasVariantBtns = document.querySelectorAll('#lucas-variants .chip-btn');
+const lucasActionBtns = document.querySelectorAll('#lucas-actions .chip-btn');
+
+const LUCAS_CLICK_CYCLE = ['curious', 'wave', 'charge', 'jump', 'walk', 'idle'];
+let lucasClickIdx = 0;
+
+function applyLucasVariant(variantId) {
+  lucasCtrl.setVariant(variantId);
+  const current = spiderLucas.getVariant();
+  lucasVariantBtns.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.variant === current);
+  });
+}
+
+function syncLucasActionButtons(current) {
+  lucasActionBtns.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.action === current);
+  });
+  const cyclePos = LUCAS_CLICK_CYCLE.indexOf(current);
+  if (cyclePos >= 0) lucasClickIdx = (cyclePos + 1) % LUCAS_CLICK_CYCLE.length;
+}
+
+function applyLucasAction(actionId) {
+  lucasCtrl.setManualAction(actionId);
+}
+
+lucasCtrl.setOnActionSync(syncLucasActionButtons);
+
+lucasVariantBtns.forEach((btn) => {
+  btn.addEventListener('click', () => applyLucasVariant(btn.dataset.variant));
+});
+lucasActionBtns.forEach((btn) => {
+  btn.addEventListener('click', () => applyLucasAction(btn.dataset.action));
+});
+
+window.forestLucas = {
+  spider: spiderLucas,
+  controller: lucasCtrl,
+  setVariant: applyLucasVariant,
+  setAction: applyLucasAction,
+  jump: () => lucasCtrl.triggerJump(),
+  getState: () => lucasCtrl.getState()
+};
+
+// Direct click-to-interact raycasting on Lucas (distinguished cleanly from OrbitControls drag!)
+const interactRaycaster = new THREE.Raycaster();
+const pointerNdc = new THREE.Vector2();
+let pointerDownPos = null;
+
+function hitTestLucas(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  interactRaycaster.setFromCamera(pointerNdc, camera);
+  return interactRaycaster.intersectObject(spiderLucas.group, true).length > 0;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  pointerDownPos = { x: e.clientX, y: e.clientY };
+});
+
+canvas.addEventListener('pointerup', (e) => {
+  if (!pointerDownPos || e.button !== 0) return;
+  const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+  pointerDownPos = null;
+  if (moved < 6 && hitTestLucas(e.clientX, e.clientY)) {
+    const nextAction = LUCAS_CLICK_CYCLE[lucasClickIdx];
+    applyLucasAction(nextAction);
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (userInteracting) return;
+  canvas.style.cursor = hitTestLucas(e.clientX, e.clientY) ? 'pointer' : '';
+});
 
 let windIntensity = DEFAULT_SETTINGS.windPercent / 100;
 let timeFlowEnabled = DEFAULT_SETTINGS.timeFlow;
@@ -478,6 +580,10 @@ function resetSceneAndParams() {
   applyWind(DEFAULT_SETTINGS.windPercent);
   applyBgmVolume(DEFAULT_SETTINGS.bgmPercent);
   applyAmbienceVolume(DEFAULT_SETTINGS.ambiencePercent);
+  lucasCtrl.reset();
+  applyLucasVariant(DEFAULT_SETTINGS.lucasVariant);
+  syncLucasActionButtons(DEFAULT_SETTINGS.lucasAction);
+  CAMERA_PRESETS.lucas = lucasCtrl.getCloseupCameraPose();
   applyTimeFlow(DEFAULT_SETTINGS.timeFlow);
   applyTimeSpeed(DEFAULT_SETTINGS.timeSpeed);
   selectTimePreset(DEFAULT_SETTINGS.timeKey);
@@ -492,24 +598,44 @@ ctrlBeams.addEventListener('input', () => applyBeams(Number(ctrlBeams.value)));
 ctrlBloom.addEventListener('input', () => applyBloom(Number(ctrlBloom.value)));
 ctrlWind.addEventListener('input', () => applyWind(Number(ctrlWind.value)));
 
-// Keyboard shortcuts (1-4 presets, R reset camera & params, WASD / Arrows gentle pan)
-const keysDown = new Set();
+// Keyboard shortcuts:
+// - WASD: global Lucas crawling across both fallen logs
+// - Space: Lucas forward / cross-log heroic pounce
+// - Arrow keys: gentle camera panning
+// - 1-5 presets, M sound toggle, R full reset
+const lucasKeysDown = new Set();
+const panKeysDown = new Set();
 window.addEventListener('keydown', (e) => {
   if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
   const k = e.key.toLowerCase();
+  if (e.code === 'Space') {
+    e.preventDefault();
+    lucasCtrl.triggerJump();
+    return;
+  }
   if (k === '1') selectPreset('overview');
   else if (k === '2') selectPreset('macro');
   else if (k === '3') selectPreset('elevation');
   else if (k === '4') selectPreset('aerial');
+  else if (k === '5') selectPreset('lucas');
   else if (k === 'r') resetSceneAndParams();
   else if (k === 'm') syncSoundUI(forestAudio.toggle());
-  else if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-    keysDown.add(k);
+  else if (['w', 'a', 's', 'd'].includes(k)) {
+    lucasKeysDown.add(k);
+  } else if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+    panKeysDown.add(k);
     activeTransition = null;
+    followLucas = false;
   }
 });
 window.addEventListener('keyup', (e) => {
-  keysDown.delete(e.key.toLowerCase());
+  const k = e.key.toLowerCase();
+  lucasKeysDown.delete(k);
+  panKeysDown.delete(k);
+});
+window.addEventListener('blur', () => {
+  lucasKeysDown.clear();
+  panKeysDown.clear();
 });
 
 // =========================================================================
@@ -519,14 +645,16 @@ const clock = new THREE.Clock();
 const forwardVec = new THREE.Vector3();
 const rightVec = new THREE.Vector3();
 const moveDelta = new THREE.Vector3();
+const lucasFollowTarget = new THREE.Vector3();
+const followDelta = new THREE.Vector3();
 
 // Ensure initial frame strictly reflects DEFAULT_SETTINGS.timeKey ('noon')
 applyTimeOfDayState(currentTimeState, 0);
 
 function clampPanTarget() {
-  controls.target.x = THREE.MathUtils.clamp(controls.target.x, -7.5, 7.5);
-  controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.2, 5.4);
-  controls.target.z = THREE.MathUtils.clamp(controls.target.z, -5.5, 6.5);
+  controls.target.x = THREE.MathUtils.clamp(controls.target.x, -15.0, 11.5);
+  controls.target.y = THREE.MathUtils.clamp(controls.target.y, -0.8, 8.4);
+  controls.target.z = THREE.MathUtils.clamp(controls.target.z, -6.5, 7.5);
 }
 
 function syncOverlayUniforms(state) {
@@ -604,18 +732,39 @@ function animate() {
   // Update aerodynamic drifting leaves & resting moss-bed leaf micro-tremors/lift-offs
   fallingLeaves.update(dt, elapsed, effectiveWind);
 
+  // Update protagonist Jumping Spider Lucas V3 (WASD dual-log crawling, Space pounce, nightFactor link)
+  lucasCtrl.update(dt, elapsed, {
+    keysDown: lucasKeysDown,
+    camera,
+    nightFactor: currentTimeState.sporeNightFactor
+  });
+
   // Smooth camera preset transitions
   if (activeTransition) {
+    if (activePreset === 'lucas') {
+      // Keep transition target locked onto Lucas if player moves during fly-in
+      lucasCtrl.getLookTarget(lucasFollowTarget);
+      const shift = followDelta.subVectors(lucasFollowTarget, activeTransition.endTarget);
+      activeTransition.endTarget.add(shift);
+      activeTransition.endPos.add(shift);
+    }
     activeTransition.progress += dt / activeTransition.duration;
     const t = Math.min(1, activeTransition.progress);
     const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     camera.position.lerpVectors(activeTransition.startPos, activeTransition.endPos, ease);
     controls.target.lerpVectors(activeTransition.startTarget, activeTransition.endTarget, ease);
     if (t >= 1) activeTransition = null;
+  } else if (followLucas) {
+    // Smooth follow-cam in "5 卢卡斯" mode: preserves user's custom orbit angle & zoom!
+    lucasCtrl.getLookTarget(lucasFollowTarget);
+    const followAlpha = 1.0 - Math.exp(-dt * 7.5);
+    followDelta.subVectors(lucasFollowTarget, controls.target).multiplyScalar(followAlpha);
+    controls.target.add(followDelta);
+    camera.position.add(followDelta);
   }
 
-  // Smooth WASD / Arrow panning relative to camera horizontal view
-  if (keysDown.size > 0) {
+  // Smooth Arrow-key panning relative to camera horizontal view
+  if (panKeysDown.size > 0) {
     camera.getWorldDirection(forwardVec);
     forwardVec.y = 0;
     if (forwardVec.lengthSq() > 0.0001) forwardVec.normalize();
@@ -623,10 +772,10 @@ function animate() {
 
     moveDelta.set(0, 0, 0);
     const speed = 5.5 * dt;
-    if (keysDown.has('w') || keysDown.has('arrowup')) moveDelta.addScaledVector(forwardVec, speed);
-    if (keysDown.has('s') || keysDown.has('arrowdown')) moveDelta.addScaledVector(forwardVec, -speed);
-    if (keysDown.has('d') || keysDown.has('arrowright')) moveDelta.addScaledVector(rightVec, speed);
-    if (keysDown.has('a') || keysDown.has('arrowleft')) moveDelta.addScaledVector(rightVec, -speed);
+    if (panKeysDown.has('arrowup')) moveDelta.addScaledVector(forwardVec, speed);
+    if (panKeysDown.has('arrowdown')) moveDelta.addScaledVector(forwardVec, -speed);
+    if (panKeysDown.has('arrowright')) moveDelta.addScaledVector(rightVec, speed);
+    if (panKeysDown.has('arrowleft')) moveDelta.addScaledVector(rightVec, -speed);
 
     camera.position.add(moveDelta);
     controls.target.add(moveDelta);

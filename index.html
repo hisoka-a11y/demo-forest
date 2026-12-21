@@ -10,7 +10,7 @@
 
     <div class="hud-header">
       <div class="hud-title">林境 · 倒伏古木</div>
-      <div class="hud-subtitle">左键旋转 · 滚轮缩放 · 右键 / WASD 平移 · 数字键 1-4 切换机位</div>
+      <div class="hud-subtitle">WASD 移动卢卡斯 · 空格扑跳 · 方向键/右键平移 · 1-5 切换机位 · 点击卢卡斯互动</div>
     </div>
 
     <div class="hud-dock">
@@ -19,6 +19,7 @@
         <button class="pill-btn" data-preset="macro">2 古树微距</button>
         <button class="pill-btn" data-preset="elevation">3 落差侧观</button>
         <button class="pill-btn" data-preset="aerial">4 林海鸟瞰</button>
+        <button class="pill-btn" data-preset="lucas">5 卢卡斯</button>
       </div>
       <div class="dock-divider"></div>
       <div class="time-presets" role="group" aria-label="时间时段">
@@ -121,6 +122,28 @@
         </div>
         <input id="ctrl-ambience" type="range" min="0" max="100" step="5" value="80" />
       </label>
+
+      <div class="panel-divider"></div>
+
+      <div class="entity-section">
+        <div class="entity-head">
+          <span>跳蛛卢卡斯</span>
+          <span class="entity-hint">WASD 移动 · 空格跳</span>
+        </div>
+        <div class="chip-grid chip-grid-3" id="lucas-variants" role="group" aria-label="卢卡斯品系">
+          <button class="chip-btn active" data-variant="orange">橙佛</button>
+          <button class="chip-btn" data-variant="white">白佛</button>
+          <button class="chip-btn" data-variant="silver">4L灰白</button>
+        </div>
+        <div class="chip-grid chip-grid-3" id="lucas-actions" role="group" aria-label="卢卡斯动作">
+          <button class="chip-btn active" data-action="idle">待机</button>
+          <button class="chip-btn" data-action="curious">歪头</button>
+          <button class="chip-btn" data-action="walk">碎步</button>
+          <button class="chip-btn" data-action="charge">蓄力</button>
+          <button class="chip-btn" data-action="jump">扑跳</button>
+          <button class="chip-btn" data-action="wave">挥爪</button>
+        </div>
+      </div>
     </aside>
 
     <script type="module" src="/src/main.js"></script>
