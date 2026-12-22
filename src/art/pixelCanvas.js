@@ -10,12 +10,14 @@ export function makePixelCanvas(w, h) {
   return { canvas, ctx };
 }
 
-export function toPixelTexture(canvas, { repeatX = 1, repeatY = 1, clamp = false } = {}) {
+export function toPixelTexture(canvas, { repeatX = 1, repeatY = 1, clamp = false, mipmap = false } = {}) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
+  // Selective mipmaps on opaque tileable environment textures prevent distant shimmering
+  // while magFilter=NearestFilter preserves 100% razor-sharp pixels in focus & close-ups.
+  tex.minFilter = mipmap ? THREE.NearestMipmapLinearFilter : THREE.NearestFilter;
+  tex.generateMipmaps = mipmap;
   tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);

@@ -566,16 +566,16 @@ export function createLogFungiAndVines(textures, fallenTrees) {
     { pt: getPoint('upper', 0.805, -0.42), baseInt: 2.1, radius: 5.2, phase: 4.0 }
   ];
   const fungiGlowLights = fungiGlowSpots.map((spot) => {
-    const light = new THREE.PointLight('#58ffe4', 0.0, spot.radius, 1.45);
+    const light = new THREE.PointLight('#3fe0bd', 0.0, spot.radius, 1.45);
     light.position.copy(spot.pt.barkPos).addScaledVector(spot.pt.normal, 0.38);
     group.add(light);
     return { light, baseInt: spot.baseInt, phase: spot.phase };
   });
 
   const dayEmissive = new THREE.Color('#bcdcc6');
-  const nightEmissive = new THREE.Color('#5efce8');
+  const nightEmissive = new THREE.Color('#2ec8ac');
   const dayBaseCol = new THREE.Color('#e8f0dc');
-  const nightBaseCol = new THREE.Color('#c8fff5');
+  const nightBaseCol = new THREE.Color('#a8e8d8');
 
   group.userData.updateFungiGlow = (glowLevel, elapsed) => {
     const g = Math.max(0, glowLevel);
@@ -584,12 +584,12 @@ export function createLogFungiAndVines(textures, fallenTrees) {
 
     umbrellaMat.emissive.copy(dayEmissive).lerp(nightEmissive, blend);
     umbrellaMat.color.copy(dayBaseCol).lerp(nightBaseCol, blend * 0.75);
-    umbrellaMat.emissiveIntensity = 0.16 + g * 1.65 * breath;
+    umbrellaMat.emissiveIntensity = 0.14 + g * 1.05 * breath;
 
     for (let i = 0; i < fungiGlowLights.length; i++) {
       const item = fungiGlowLights[i];
       const localPulse = 0.86 + 0.14 * Math.sin(elapsed * 1.25 + item.phase);
-      item.light.intensity = g * item.baseInt * localPulse;
+      item.light.intensity = g * item.baseInt * 0.8 * localPulse;
     }
   };
 

@@ -18,14 +18,14 @@ export function createForestSpores({ count = 420 } = {}) {
   const scales = new Float32Array(count);
   const phases = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
-  const fireflies = new Float32Array(count); // <0.45: pulsing golden-lime firefly, <0.72: aqua spirit spore, >=0.72: daytime-only dust
+  const fireflies = new Float32Array(count); // <0.44: pulsing warm gold firefly, <0.72: warm honey pollen, >=0.72: daytime-only dust
 
   const palette = [
     new THREE.Color('#fff9cc'), // Warm sunlit cream gold
     new THREE.Color('#f2ff9e'), // Sunlit lime-gold pollen
     new THREE.Color('#ffe89a'), // Soft amber dust mote
-    new THREE.Color('#d8ffbb'), // Pale leaf-spore shimmer
-    new THREE.Color('#bef8ff')  // Rare subtle dewdrop glint
+    new THREE.Color('#f4f6b8'), // Warm pale leaf-pollen shimmer
+    new THREE.Color('#fff0b8')  // Soft warm pearl mote (cyan is reserved for interactive moths)
   ];
 
   for (let i = 0; i < count; i++) {
@@ -126,7 +126,7 @@ export function createForestSpores({ count = 420 } = {}) {
         float t = uTime * aPhase.y;
 
         bool isFirefly = aFirefly < 0.44;
-        bool isSpiritSpore = aFirefly >= 0.44 && aFirefly < 0.72;
+        bool isHoneySpore = aFirefly >= 0.44 && aFirefly < 0.72;
 
         // Lazy sunlit forest thermal upward drift during quiet hush
         float fireflyWander = isFirefly ? uNightFactor : 0.0;
@@ -163,26 +163,25 @@ export function createForestSpores({ count = 420 } = {}) {
         float sizeBoost = 1.0;
 
         if (isFirefly) {
-          // Slow enchanting firefly lantern pulse (mostly dim, periodically swelling into warm chartreuse-gold!)
+          // Warm amber-gold firefly pulse; bright aqua-cyan is left exclusively to lunar moths
           float pulseWave = 0.5 + 0.5 * sin(uTime * (0.55 + aPhase.z * 0.65) + aPhase.x * 5.7);
-          nightPulse = 0.08 + pow(pulseWave, 3.4) * 1.45;
-          nightCol = mix(vec3(0.84, 1.0, 0.38), vec3(1.0, 0.98, 0.58), aFirefly / 0.44);
-          sizeBoost = 1.0 + uNightFactor * (0.35 + pow(pulseWave, 2.4) * 0.55);
-        } else if (isSpiritSpore) {
-          // Delicate ice-cyan bioluminescent forest spores matching the glowing Mycena crevices!
+          nightPulse = 0.08 + pow(pulseWave, 3.4) * 1.3;
+          nightCol = mix(vec3(1.0, 0.76, 0.26), vec3(1.0, 0.93, 0.5), aFirefly / 0.44);
+          sizeBoost = 1.0 + uNightFactor * (0.22 + pow(pulseWave, 2.4) * 0.4);
+        } else if (isHoneySpore) {
+          // Warm honey-lime pollen motes (distinct from moth cyan and dew silver-white)
           float sporeWave = 0.45 + 0.55 * sin(uTime * (0.8 + aPhase.z * 0.9) + aPhase.x * 4.1);
-          nightPulse = 0.28 + sporeWave * 0.72;
-          nightCol = mix(vec3(0.38, 0.98, 0.94), vec3(0.62, 0.95, 1.05), (aFirefly - 0.44) / 0.28);
-          sizeBoost = 1.0 + uNightFactor * 0.14;
+          nightPulse = 0.16 + sporeWave * 0.46;
+          nightCol = mix(vec3(0.92, 0.9, 0.38), vec3(1.0, 0.84, 0.38), (aFirefly - 0.44) / 0.28);
+          sizeBoost = 1.0 + uNightFactor * 0.05;
         } else {
-          // Remaining daytime dust gently recedes at night so the nocturnal scene stays clean & spacious!
-          nightPulse = 0.06;
-          nightCol = aColor * vec3(0.55, 0.75, 0.95);
+          nightPulse = 0.05;
+          nightCol = vec3(0.9, 0.74, 0.46);
         }
 
         vTwinkle = mix(dayTw, nightPulse, uNightFactor) * depthFade;
         vColor = mix(aColor * uDayTint, nightCol, uNightFactor);
-        vGlowBoost = uGlowBoost * (isFirefly ? mix(1.0, 1.45, uNightFactor) : 1.0);
+        vGlowBoost = uGlowBoost * (isFirefly ? mix(1.0, 1.25, uNightFactor) : 1.0);
 
         // Crisp tiny pixel mote in focus, creamy large bokeh orb when out of focus!
         float basePx = (2.8 + aScale * 2.8) * sizeBoost * (18.0 / max(5.0, vViewDepth));

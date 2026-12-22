@@ -15,20 +15,38 @@ import * as THREE from 'three';
  *   High-resolution volumetric Tyndall sunbeams + depth-aware bokeh forest spores,
  *   depth-occluded against Pass 1's DepthTexture.
  *
+ * Pass 3.5 (dofTarget, half-resolution):
+ *   True Depth + Tilt-Shift Macro Vogel-Disc Bokeh DOF gather (6 foreground-bleed probes +
+ *   28-tap golden-angle disc) evaluated at half physical resolution (~4x less fill-rate
+ *   bandwidth with zero visual loss since bokeh is inherently smooth low-frequency optics).
+ *
  * Pass 4 (compositePass -> screen):
- *   Full-resolution True Depth + Tilt-Shift Macro Vogel-Disc Bokeh DOF:
- *   - Keeps the focal plane (the two fallen ancient trees) 100% razor-sharp pixels!
- *   - Smoothly blurs near-foreground mossy ferns/branches & distant forest sea
- *     into dreamy miniature bokeh with foreground-over-subject bleed protection!
- *   - Composites Bloom + Tyndall Sunbeams + Bokeh Spores + ACES Filmic forest grading.
+ *   Full-resolution exact-pixel assembly:
+ *   - Keeps the focal plane (the two fallen ancient trees & Lucas) 100% razor-sharp pixels
+ *     with full-resolution depth silhouette creases & zero background bleed!
+ *   - Blends seamlessly into the silky half-res optical bokeh on out-of-focus regions and
+ *     near-foreground overlays.
+ *   - Composites Bloom + Tyndall Sunbeams + Bokeh Spores + ACES Filmic forest grading + exact sRGB OETF.
  */
 export class PixelDofPipeline {
-  constructor(renderer, { pixelScale = 3, dofStrength = 1.0, tiltStrength = 0.38, bloomStrength = 0.62 } = {}) {
+  constructor(
+    renderer,
+    {
+      pixelScale = 3,
+      dofStrength = 1.0,
+      tiltStrength = 0.38,
+      bloomStrength = 0.62,
+      dofScale = 0.5,
+      overlayScale = 0.85
+    } = {}
+  ) {
     this.renderer = renderer;
     this.pixelScale = pixelScale;
     this.dofStrength = dofStrength;
     this.tiltStrength = tiltStrength;
     this.bloomStrength = bloomStrength;
+    this.dofScale = dofScale;
+    this.overlayScale = overlayScale;
     this.bloomThreshold = 0.72;
     this.bloomBoost = 1.0;
     this.exposure = 1.04;
@@ -75,15 +93,54 @@ export class PixelDofPipeline {
 
   _initPasses() {
     this.pixelTarget = this._createTarget(320, 180, { nearest: true, withDepth: true });
-    this.bloomTargetA = this._createTarget(320, 180, { nearest: false, withDepth: false });
-    this.bloomTargetB = this._createTarget(320, 180, { nearest: false, withDepth: false });
+    this.bloomTargetA = this._createTarget(160, 90, { nearest: false, withDepth: false });
+    this.bloomTargetB = this._createTarget(160, 90, { nearest: false, withDepth: false });
     this.overlayTarget = this._createTarget(640, 360, { nearest: false, withDepth: false });
+    this.dofTarget = this._createTarget(480, 270, { nearest: false, withDepth: false });
 
     const baseVert = `
       varying vec2 vUv;
       void main() {
         vUv = uv;
         gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `;
+
+    const sharedDofMathGlsl = `
+      float linearizeDepth(float depth) {
+        float zNdc = depth * 2.0 - 1.0;
+        return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));
+      }
+
+      // Signed Circle-of-Confusion: negative = near foreground, 0 = razor-sharp focal plane, positive = far forest
+      float computeSignedCoC(float linearZ, vec2 uv) {
+        float halfBand = uFocusRange * 0.52;
+        float diff = linearZ - uFocusDistance;
+        float depthCoC = 0.0;
+
+        if (diff < -halfBand) {
+          // Near foreground mosses & overhanging tree branches blur smoothly into creamy macro bokeh
+          float nearT = (-diff - halfBand) / max(1.0, uFocusDistance * 0.32);
+          // In close-up macro view (focusDistance < 6m), cap extreme foreground smear so nearby moss stays readable
+          float closeCap = mix(0.62, 1.0, smoothstep(2.4, 7.5, uFocusDistance));
+          depthCoC = -clamp(nearT, 0.0, closeCap);
+        } else if (diff > halfBand) {
+          // Distant primordial forest sea dissolves into dreamy deep bokeh
+          float farT = (diff - halfBand) / max(2.0, uFocusRange * 2.1);
+          depthCoC = clamp(farT, 0.0, 1.0);
+        }
+
+        // Subtle Tilt-Shift miniature lens assist near extreme top/bottom of frame
+        float vDist = abs(uv.y - 0.50);
+        float tiltMask = smoothstep(0.23, 0.50, vDist) * uTiltStrength;
+        if (abs(depthCoC) < tiltMask) {
+          float signHint = diff < 0.0 ? -1.0 : 1.0;
+          // Protect the crisp focal fallen ancient trees in the center focal band
+          float heroProtect = smoothstep(0.0, halfBand * 0.8, abs(diff));
+          depthCoC = mix(depthCoC, signHint * tiltMask, heroProtect * 0.85);
+        }
+
+        return depthCoC * uDofStrength;
       }
     `;
 
@@ -146,154 +203,64 @@ export class PixelDofPipeline {
     this.blurScene = new THREE.Scene();
     this.blurScene.add(new THREE.Mesh(this.quadGeo, this.blurMat));
 
-    // --- Pass 4: Final Tilt-Shift Macro Bokeh DOF + Sunbeam/Spore/Bloom Composite ---
-    this.compositeMat = new THREE.ShaderMaterial({
+    // --- Pass 3.5: Half-Resolution True Depth + Tilt-Shift Macro Vogel-Disc Bokeh Gather ---
+    this.dofMat = new THREE.ShaderMaterial({
       depthTest: false,
       depthWrite: false,
       uniforms: {
         tPixelScene: { value: this.pixelTarget.texture },
         tSceneDepth: { value: this.pixelTarget.depthTexture },
-        tBloom: { value: this.bloomTargetA.texture },
-        tOverlay: { value: this.overlayTarget.texture },
-        uResolution: { value: new THREE.Vector2(1280, 720) },
         uPixelRes: { value: new THREE.Vector2(320, 180) },
-        uPixelStep: { value: 3.0 },
         uCameraNear: { value: 0.5 },
         uCameraFar: { value: 130.0 },
         uFocusDistance: { value: this.focusDistance },
         uFocusRange: { value: this.focusRange },
         uDofStrength: { value: this.dofStrength },
-        uTiltStrength: { value: this.tiltStrength },
-        uBloomStrength: { value: this.bloomStrength },
-        uEdgeStrength: { value: 0.16 },
-        uExposure: { value: this.exposure },
-        uGradeShadow: { value: this.gradeShadow.clone() },
-        uGradeHighlight: { value: this.gradeHighlight.clone() },
-        uVignetteMin: { value: this.vignetteMin }
+        uTiltStrength: { value: this.tiltStrength }
       },
       vertexShader: baseVert,
       fragmentShader: `
         uniform sampler2D tPixelScene;
         uniform sampler2D tSceneDepth;
-        uniform sampler2D tBloom;
-        uniform sampler2D tOverlay;
-        uniform vec2 uResolution;
         uniform vec2 uPixelRes;
-        uniform float uPixelStep;
         uniform float uCameraNear;
         uniform float uCameraFar;
         uniform float uFocusDistance;
         uniform float uFocusRange;
         uniform float uDofStrength;
         uniform float uTiltStrength;
-        uniform float uBloomStrength;
-        uniform float uEdgeStrength;
-        uniform float uExposure;
-        uniform vec3 uGradeShadow;
-        uniform vec3 uGradeHighlight;
-        uniform float uVignetteMin;
 
         varying vec2 vUv;
 
-        float linearizeDepth(float depth) {
-          float zNdc = depth * 2.0 - 1.0;
-          return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));
-        }
-
-        // Signed Circle-of-Confusion: negative = near foreground, 0 = razor-sharp focal plane, positive = far forest
-        float computeSignedCoC(float linearZ, vec2 uv) {
-          float halfBand = uFocusRange * 0.52;
-          float diff = linearZ - uFocusDistance;
-          float depthCoC = 0.0;
-
-          if (diff < -halfBand) {
-            // Near foreground mosses & overhanging tree branches blur smoothly into creamy macro bokeh
-            float nearT = (-diff - halfBand) / max(1.0, uFocusDistance * 0.32);
-            // In close-up macro view (focusDistance < 6m), cap extreme foreground smear so nearby moss stays readable
-            float closeCap = mix(0.62, 1.0, smoothstep(2.4, 7.5, uFocusDistance));
-            depthCoC = -clamp(nearT, 0.0, closeCap);
-          } else if (diff > halfBand) {
-            // Distant primordial forest sea dissolves into dreamy deep bokeh
-            float farT = (diff - halfBand) / max(2.0, uFocusRange * 2.1);
-            depthCoC = clamp(farT, 0.0, 1.0);
-          }
-
-          // Subtle Tilt-Shift miniature lens assist near extreme top/bottom of frame
-          float vDist = abs(uv.y - 0.50);
-          float tiltMask = smoothstep(0.23, 0.50, vDist) * uTiltStrength;
-          if (abs(depthCoC) < tiltMask) {
-            float signHint = diff < 0.0 ? -1.0 : 1.0;
-            // Protect the crisp focal fallen ancient trees in the center focal band
-            float heroProtect = smoothstep(0.0, halfBand * 0.8, abs(diff));
-            depthCoC = mix(depthCoC, signHint * tiltMask, heroProtect * 0.85);
-          }
-
-          return depthCoC * uDofStrength;
-        }
-
-        vec3 acesFilm(vec3 x) {
-          const float a = 2.51;
-          const float b = 0.03;
-          const float c = 2.43;
-          const float d = 0.59;
-          const float e = 0.14;
-          return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-        }
+        ${sharedDofMathGlsl}
 
         void main() {
-          // Exact integer-multiple pixel mapping: every pixelTarget texel occupies exactly uPixelStep x uPixelStep physical pixels
-          vec2 gridSize = uPixelRes * uPixelStep;
-          vec2 pad = (gridSize - uResolution) * 0.5;
-          vec2 pixelUv = clamp((gl_FragCoord.xy + pad) / gridSize, 0.0005, 0.9995);
-
+          vec2 pixelUv = clamp(vUv, 0.0005, 0.9995);
           vec3 sharpCol = texture2D(tPixelScene, pixelUv).rgb;
           float centerZ = linearizeDepth(texture2D(tSceneDepth, pixelUv).r);
           float centerSignedCoC = computeSignedCoC(centerZ, pixelUv);
           float centerCoC = abs(centerSignedCoC);
 
-          // Subtle pixel-art depth silhouette crease on sharp in-focus hero elements
-          // (makes moss pillows, overlapping branches & ferns pop cleanly!)
-          if (centerCoC < 0.25 && uEdgeStrength > 0.001) {
-            vec2 pxStep = 1.0 / uPixelRes;
-            float zR = linearizeDepth(texture2D(tSceneDepth, pixelUv + vec2(pxStep.x, 0.0)).r);
-            float zU = linearizeDepth(texture2D(tSceneDepth, pixelUv + vec2(0.0, pxStep.y)).r);
-            float zL = linearizeDepth(texture2D(tSceneDepth, pixelUv - vec2(pxStep.x, 0.0)).r);
-            float zD = linearizeDepth(texture2D(tSceneDepth, pixelUv - vec2(0.0, pxStep.y)).r);
-            float minN = min(min(zR, zU), min(zL, zD));
-            float maxN = max(max(zR, zU), max(zL, zD));
-            // Gentle dark contact shadow on far edge behind closer object
-            float crease = smoothstep(0.45, 2.2, centerZ - minN);
-            // Delicate sunlit micro-rim where a closer object overhangs deeper hollow
-            float rim = smoothstep(0.65, 2.8, maxN - centerZ);
-            float sharpFactor = 1.0 - smoothstep(0.0, 0.25, centerCoC);
-            sharpCol *= 1.0 - crease * uEdgeStrength * 0.72 * sharpFactor;
-            sharpCol += sharpCol * rim * uEdgeStrength * 0.28 * sharpFactor;
-          }
-
-          // Aspect-corrected max optical bokeh radius
-          float aspect = uResolution.x / max(1.0, uResolution.y);
+          float aspect = uPixelRes.x / max(1.0, uPixelRes.y);
           float maxRadius = 0.022;
           vec2 aspectScale = vec2(1.0 / aspect, 1.0);
 
-          // Check 6 fast probes for near-foreground bokeh bleeding over crisp focal trees
+          // 6 fast probes for near-foreground bokeh bleeding softly over crisp focal trees
           float nearBleedCoC = 0.0;
-          if (uDofStrength > 0.01) {
-            for (int p = 0; p < 6; p++) {
-              float a = float(p) * 1.0471975;
-              vec2 probeUv = clamp(pixelUv + vec2(cos(a), sin(a)) * aspectScale * maxRadius * 0.75 * uDofStrength, 0.001, 0.999);
-              float pz = linearizeDepth(texture2D(tSceneDepth, probeUv).r);
-              float pCoC = computeSignedCoC(pz, probeUv);
-              if (pCoC < -0.10 && pz < centerZ - 0.8) {
-                nearBleedCoC = max(nearBleedCoC, -pCoC);
-              }
+          for (int p = 0; p < 6; p++) {
+            float a = float(p) * 1.0471975;
+            vec2 probeUv = clamp(pixelUv + vec2(cos(a), sin(a)) * aspectScale * maxRadius * 0.75 * uDofStrength, 0.001, 0.999);
+            float pz = linearizeDepth(texture2D(tSceneDepth, probeUv).r);
+            float pCoC = computeSignedCoC(pz, probeUv);
+            if (pCoC < -0.10 && pz < centerZ - 0.8) {
+              nearBleedCoC = max(nearBleedCoC, -pCoC);
             }
           }
 
-          float gatherCoC = max(centerCoC, nearBleedCoC * 0.88);
-          vec3 finalScene = sharpCol;
+          float nearBleed = nearBleedCoC * 0.88;
+          float gatherCoC = max(centerCoC, nearBleed);
+          vec3 bokehCol = sharpCol;
 
-          // Only invoke the high-res 28-tap Vogel-Disc optical bokeh gather when out of focus!
-          // In-focus fallen ancient trees keep 100% razor-sharp nearest-neighbor pixels!
           if (gatherCoC > 0.018) {
             const int TAPS = 28;
             const float GOLDEN_ANGLE = 2.39996323;
@@ -333,9 +300,127 @@ export class PixelDofPipeline {
               weightAcc += w;
             }
 
-            vec3 bokehCol = colAcc / max(0.0001, weightAcc);
-            float blendT = smoothstep(0.018, 0.14, gatherCoC);
-            finalScene = mix(sharpCol, bokehCol, blendT);
+            bokehCol = colAcc / max(0.0001, weightAcc);
+          }
+
+          // Store gathered bokeh color in RGB and near-foreground bleed CoC in A
+          gl_FragColor = vec4(bokehCol, nearBleed);
+        }
+      `
+    });
+    this.dofScene = new THREE.Scene();
+    this.dofScene.add(new THREE.Mesh(this.quadGeo, this.dofMat));
+
+    // --- Pass 4: Final Full-Res Exact-Pixel + Half-Res Bokeh + Sunbeam/Spore/Bloom Composite ---
+    this.compositeMat = new THREE.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        tPixelScene: { value: this.pixelTarget.texture },
+        tSceneDepth: { value: this.pixelTarget.depthTexture },
+        tDof: { value: this.dofTarget.texture },
+        tBloom: { value: this.bloomTargetA.texture },
+        tOverlay: { value: this.overlayTarget.texture },
+        uResolution: { value: new THREE.Vector2(1280, 720) },
+        uPixelRes: { value: new THREE.Vector2(320, 180) },
+        uPixelStep: { value: 3.0 },
+        uCameraNear: { value: 0.5 },
+        uCameraFar: { value: 130.0 },
+        uFocusDistance: { value: this.focusDistance },
+        uFocusRange: { value: this.focusRange },
+        uDofStrength: { value: this.dofStrength },
+        uTiltStrength: { value: this.tiltStrength },
+        uBloomStrength: { value: this.bloomStrength },
+        uEdgeStrength: { value: 0.16 },
+        uExposure: { value: this.exposure },
+        uGradeShadow: { value: this.gradeShadow.clone() },
+        uGradeHighlight: { value: this.gradeHighlight.clone() },
+        uVignetteMin: { value: this.vignetteMin }
+      },
+      vertexShader: baseVert,
+      fragmentShader: `
+        uniform sampler2D tPixelScene;
+        uniform sampler2D tSceneDepth;
+        uniform sampler2D tDof;
+        uniform sampler2D tBloom;
+        uniform sampler2D tOverlay;
+        uniform vec2 uResolution;
+        uniform vec2 uPixelRes;
+        uniform float uPixelStep;
+        uniform float uCameraNear;
+        uniform float uCameraFar;
+        uniform float uFocusDistance;
+        uniform float uFocusRange;
+        uniform float uDofStrength;
+        uniform float uTiltStrength;
+        uniform float uBloomStrength;
+        uniform float uEdgeStrength;
+        uniform float uExposure;
+        uniform vec3 uGradeShadow;
+        uniform vec3 uGradeHighlight;
+        uniform float uVignetteMin;
+
+        varying vec2 vUv;
+
+        ${sharedDofMathGlsl}
+
+        vec3 acesFilm(vec3 x) {
+          const float a = 2.51;
+          const float b = 0.03;
+          const float c = 2.43;
+          const float d = 0.59;
+          const float e = 0.14;
+          return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+        }
+
+        // Exact IEC 61966-2-1 linear -> sRGB OETF transfer
+        vec3 linearToSrgb(vec3 c) {
+          vec3 clamped = clamp(c, 0.0, 1.0);
+          vec3 low = clamped * 12.92;
+          vec3 high = 1.055 * pow(clamped, vec3(1.0 / 2.4)) - 0.055;
+          return mix(low, high, step(vec3(0.0031308), clamped));
+        }
+
+        void main() {
+          // Exact integer-multiple pixel mapping: every pixelTarget texel occupies exactly uPixelStep x uPixelStep physical pixels
+          vec2 gridSize = uPixelRes * uPixelStep;
+          vec2 pad = (gridSize - uResolution) * 0.5;
+          vec2 pixelUv = clamp((gl_FragCoord.xy + pad) / gridSize, 0.0005, 0.9995);
+
+          vec3 sharpCol = texture2D(tPixelScene, pixelUv).rgb;
+          float centerZ = linearizeDepth(texture2D(tSceneDepth, pixelUv).r);
+          float centerCoC = abs(computeSignedCoC(centerZ, pixelUv));
+
+          // Subtle pixel-art depth silhouette crease on sharp in-focus hero elements
+          // (makes moss pillows, overlapping branches, ferns & Lucas pop cleanly!)
+          if (centerCoC < 0.25 && uEdgeStrength > 0.001) {
+            vec2 pxStep = 1.0 / uPixelRes;
+            float zR = linearizeDepth(texture2D(tSceneDepth, pixelUv + vec2(pxStep.x, 0.0)).r);
+            float zU = linearizeDepth(texture2D(tSceneDepth, pixelUv + vec2(0.0, pxStep.y)).r);
+            float zL = linearizeDepth(texture2D(tSceneDepth, pixelUv - vec2(pxStep.x, 0.0)).r);
+            float zD = linearizeDepth(texture2D(tSceneDepth, pixelUv - vec2(0.0, pxStep.y)).r);
+            float minN = min(min(zR, zU), min(zL, zD));
+            float maxN = max(max(zR, zU), max(zL, zD));
+            // Gentle dark contact shadow on far edge behind closer object
+            float crease = smoothstep(0.45, 2.2, centerZ - minN);
+            // Delicate sunlit micro-rim where a closer object overhangs deeper hollow
+            float rim = smoothstep(0.65, 2.8, maxN - centerZ);
+            float sharpFactor = 1.0 - smoothstep(0.0, 0.25, centerCoC);
+            sharpCol *= 1.0 - crease * uEdgeStrength * 0.72 * sharpFactor;
+            sharpCol += sharpCol * rim * uEdgeStrength * 0.28 * sharpFactor;
+          }
+
+          // Recombine razor-sharp full-res focal pixels with silky half-res Vogel-Disc bokeh
+          vec3 finalScene = sharpCol;
+          if (uDofStrength > 0.01) {
+            vec4 dofSample = texture2D(tDof, pixelUv);
+            // Full-res centerCoC guarantees zero far-bokeh bleed onto sharp silhouettes,
+            // while dofSample.a preserves creamy near-foreground bokeh bleeding over hero logs!
+            float gatherCoC = max(centerCoC, dofSample.a);
+            if (gatherCoC > 0.018) {
+              float blendT = smoothstep(0.018, 0.14, gatherCoC);
+              finalScene = mix(sharpCol, dofSample.rgb, blendT);
+            }
           }
 
           // Add warm sunlit foliage Bloom + silky volumetric Tyndall Sunbeams + Bokeh Spores
@@ -354,13 +439,12 @@ export class PixelDofPipeline {
           mapped += uGradeHighlight * smoothstep(0.48, 0.95, luma);
 
           // Delicate optical macro lens vignette
+          float aspect = uResolution.x / max(1.0, uResolution.y);
           vec2 vigPos = (vUv - 0.5) * vec2(aspect * 0.62, 1.0);
           float vig = 1.0 - smoothstep(0.42, 0.96, dot(vigPos, vigPos));
           mapped *= mix(uVignetteMin, 1.0, vig);
 
-          // Linear -> sRGB display output
-          vec3 srgb = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
-          gl_FragColor = vec4(srgb, 1.0);
+          gl_FragColor = vec4(linearToSrgb(mapped), 1.0);
         }
       `
     });
@@ -400,10 +484,16 @@ export class PixelDofPipeline {
     // High-res overlay buffer matching the exact pixel-grid aspect for zero-drift depth occlusion
     const gridW = pw * pixelStep;
     const gridH = ph * pixelStep;
-    const ow = Math.max(320, Math.round(gridW * 0.85));
-    const oh = Math.max(200, Math.round(gridH * 0.85));
+    const ow = Math.max(320, Math.round(gridW * this.overlayScale));
+    const oh = Math.max(200, Math.round(gridH * this.overlayScale));
     this.overlayTarget.setSize(ow, oh);
 
+    // Half-res optical bokeh buffer (exact grid aspect, ~4x lower fill-rate with identical silky bokeh)
+    const dw = Math.max(240, Math.round(gridW * this.dofScale));
+    const dh = Math.max(150, Math.round(gridH * this.dofScale));
+    this.dofTarget.setSize(dw, dh);
+
+    this.dofMat.uniforms.uPixelRes.value.set(pw, ph);
     this.compositeMat.uniforms.uResolution.value.set(drawW, drawH);
     this.compositeMat.uniforms.uPixelRes.value.set(pw, ph);
     this.compositeMat.uniforms.uPixelStep.value = pixelStep;
@@ -417,6 +507,21 @@ export class PixelDofPipeline {
   setPixelScale(scale) {
     this.pixelScale = scale;
     this.resize(this.width, this.height, this.dpr);
+  }
+
+  setQuality({ dofScale, overlayScale } = {}) {
+    let changed = false;
+    if (typeof dofScale === 'number' && dofScale !== this.dofScale) {
+      this.dofScale = dofScale;
+      changed = true;
+    }
+    if (typeof overlayScale === 'number' && overlayScale !== this.overlayScale) {
+      this.overlayScale = overlayScale;
+      changed = true;
+    }
+    if (changed) {
+      this.resize(this.width, this.height, this.dpr);
+    }
   }
 
   render(worldScene, overlayScene, camera, overlaySyncFns = []) {
@@ -476,10 +581,26 @@ export class PixelDofPipeline {
     renderer.clear(true, false, false);
     renderer.render(overlayScene, camera);
 
-    // 4. Final full-res composite: Tilt-Shift Macro Bokeh DOF + Bloom + Sunbeams + Filmic Grade
+    // 3.5. Half-resolution optical Vogel-Disc Bokeh gather (skipped cleanly when DOF = 0%)
+    if (this.dofStrength > 0.01) {
+      const du = this.dofMat.uniforms;
+      du.tPixelScene.value = this.pixelTarget.texture;
+      du.tSceneDepth.value = this.pixelTarget.depthTexture;
+      du.uCameraNear.value = camera.near;
+      du.uCameraFar.value = camera.far;
+      du.uFocusDistance.value = this.focusDistance;
+      du.uFocusRange.value = this.focusRange;
+      du.uDofStrength.value = this.dofStrength;
+      du.uTiltStrength.value = this.tiltStrength;
+      renderer.setRenderTarget(this.dofTarget);
+      renderer.render(this.dofScene, this.quadCamera);
+    }
+
+    // 4. Final full-res composite: Sharp Pixel Crease + Half-Res Bokeh + Bloom + Sunbeams + Filmic Grade
     const cu = this.compositeMat.uniforms;
     cu.tPixelScene.value = this.pixelTarget.texture;
     cu.tSceneDepth.value = this.pixelTarget.depthTexture;
+    cu.tDof.value = this.dofTarget.texture;
     cu.tBloom.value = this.bloomTargetA.texture;
     cu.tOverlay.value = this.overlayTarget.texture;
     cu.uCameraNear.value = camera.near;
@@ -505,9 +626,11 @@ export class PixelDofPipeline {
     this.bloomTargetA.dispose();
     this.bloomTargetB.dispose();
     this.overlayTarget.dispose();
+    this.dofTarget.dispose();
     this.quadGeo.dispose();
     this.bloomExtractMat.dispose();
     this.blurMat.dispose();
+    this.dofMat.dispose();
     this.compositeMat.dispose();
   }
 }

@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { forestUniforms } from '../art/forestMaterial.js';
 import {
   TIME_PRESETS,
@@ -26,7 +27,12 @@ export function createTimeDirector({
   onTimeKeyChange,
   onClockChange
 }) {
-  const { sunLight, hemiLight, heroBounceUpper, heroBounceLower, hollowBounce, sunDistance } = lights;
+  const { sunLight, hemiLight, heroBounceUpper, heroBounceLower, hollowBounce, sunDistance, shadowAnchor } = lights;
+  const _anchor = shadowAnchor ? shadowAnchor.clone() : new THREE.Vector3(0, 3.0, 0.5);
+  const _worldUp = new THREE.Vector3(0, 1, 0);
+  const _lightRight = new THREE.Vector3();
+  const _lightUp = new THREE.Vector3();
+  const _snappedTarget = new THREE.Vector3();
 
   const currentTimeState = cloneTimeState(TIME_PRESETS[defaultTimeKey]);
   let activeTimeKey = defaultTimeKey;
@@ -48,9 +54,31 @@ export function createTimeDirector({
   function applyState(elapsed = 0, musicBreath = 0) {
     const state = currentTimeState;
 
-    // 1. Directional sun/moon light + shared shader sun vector + volumetric Tyndall beam angle
+    // 1. Directional sun/moon light + light-space shadow texel snapping + volumetric Tyndall beam angle
     forestUniforms.uSunDir.value.copy(state.sunDir);
-    sunLight.position.copy(state.sunDir).multiplyScalar(sunDistance);
+    _lightRight.crossVectors(_worldUp, state.sunDir);
+    if (_lightRight.lengthSq() < 1e-5) _lightRight.set(1, 0, 0);
+    else _lightRight.normalize();
+    _lightUp.crossVectors(state.sunDir, _lightRight).normalize();
+
+    const sCam = sunLight.shadow.camera;
+    const mapW = Math.max(256, sunLight.shadow.mapSize.x || 2048);
+    const mapH = Math.max(256, sunLight.shadow.mapSize.y || 2048);
+    const texelW = (sCam.right - sCam.left) / mapW;
+    const texelH = (sCam.top - sCam.bottom) / mapH;
+    const projR = Math.round(_anchor.dot(_lightRight) / texelW) * texelW;
+    const projU = Math.round(_anchor.dot(_lightUp) / texelH) * texelH;
+    const projF = _anchor.dot(state.sunDir);
+
+    _snappedTarget
+      .copy(_lightRight)
+      .multiplyScalar(projR)
+      .addScaledVector(_lightUp, projU)
+      .addScaledVector(state.sunDir, projF);
+
+    sunLight.target.position.copy(_snappedTarget);
+    sunLight.target.updateMatrixWorld();
+    sunLight.position.copy(_snappedTarget).addScaledVector(state.sunDir, sunDistance);
     sunLight.color.copy(state.sunColor);
     sunLight.intensity = state.sunIntensity;
     tyndall.setSunDirection(state.sunDir);

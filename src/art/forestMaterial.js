@@ -314,12 +314,13 @@ export function createPixelForestMaterial({
         '#include <alphatest_fragment>',
         `#include <alphatest_fragment>
         if (uMossEdgeCutout > 0.5 && vMossEdge < 0.96) {
-          // Organic pixel-art ragged creeping moss border into bark fissures!
+          // Organic world-locked pixel-art ragged creeping moss border into bark fissures (zero camera-pan swimming)
           vec3 mp = floor(vForestWorldPos * 12.0);
           float microHash = fract(sin(dot(mp, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
           float wave = sin(vForestWorldPos.x * 4.8 + vForestWorldPos.y * 4.2) * cos(vForestWorldPos.z * 5.1 - vForestWorldPos.x * 2.9) * 0.5 + 0.5;
           float fineWave = sin(vForestWorldPos.x * 13.5 - vForestWorldPos.z * 11.2) * 0.5 + 0.5;
-          float threshold = wave * 0.42 + fineWave * 0.22 + microHash * 0.16 + bayer4x4(gl_FragCoord.xy) * 0.20;
+          vec2 worldBayerCoord = floor(vForestWorldPos.xz * 14.0 + vForestWorldPos.y * 10.0);
+          float threshold = wave * 0.42 + fineWave * 0.22 + microHash * 0.18 + bayer4x4(worldBayerCoord) * 0.18;
           if (vMossEdge < threshold * 0.86) discard;
         }
         if (uCameraFadeDist > 0.01) {
@@ -351,12 +352,13 @@ export function createPixelForestMaterial({
         'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
         `float rawNL = dot( geometryNormal, directLight.direction );
         float dotNL = saturate( rawNL );
-        float dither = (bayer4x4(gl_FragCoord.xy) - 0.5) * (0.48 / max(2.0, uCelSteps));
+        // Restrained Bayer ordered dither concentrated along cel band transitions (minimizes follow-cam screen-door swim)
+        float dither = (bayer4x4(gl_FragCoord.xy) - 0.5) * (0.34 / max(2.0, uCelSteps));
         float dapple = mix(1.0, canopyDapple(vForestWorldPos, uTime), uDappleStrength * uCelestialPresence);
         float litVal = saturate(dotNL * dapple + dither);
         // Painterly quantized pixel-art light bands
         float celNL = floor(litVal * uCelSteps + 0.35) / uCelSteps;
-        dotNL = mix(dotNL * dapple, celNL, 0.78);
+        dotNL = mix(dotNL * dapple, celNL, 0.76);
         // Warm translucent leaf scatter when backlit or sun-grazed
         if (uSubsurface > 0.001) {
           float backLit = saturate(dot(-geometryNormal, directLight.direction) * 0.55 + 0.45);

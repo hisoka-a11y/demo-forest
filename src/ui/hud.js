@@ -1,5 +1,13 @@
+import { QUALITY_TIERS } from '../state/settings.js';
+
+const QUALITY_HINTS = {
+  ultra: '极致 · 美术基线',
+  balanced: '均衡 · 中档减负',
+  smooth: '流畅 · 移动省电'
+};
+
 /**
- * Pure DOM <-> state/callback adapter for the forest HUD dock and optics drawer.
+ * Pure DOM <-> state/callback adapter for the HD-2D pixel-art forest HUD and drawer.
  * Reads DOM inputs and writes to the settings store or invokes callbacks;
  * never mutates WebGL pipelines or shader uniforms directly.
  */
@@ -10,15 +18,22 @@ export function bindForestHud({
   onToggleSound,
   onReset,
   onLucasVariant,
-  onLucasAction
+  onLucasAction,
+  onEcologyReset
 }) {
-  const presetBtns = document.querySelectorAll('.camera-presets .pill-btn');
+  const presetBtns = document.querySelectorAll('.camera-presets .px-btn');
+  const lucasFocusBtn = document.querySelector('.lucas-focus-btn');
   const timeBtns = document.querySelectorAll('.time-presets .time-btn');
   const opticsPanel = document.getElementById('optics-panel');
   const btnOptics = document.getElementById('btn-optics');
   const btnCloseOptics = document.getElementById('btn-close-optics');
+  const btnPhoto = document.getElementById('btn-photo');
+  const btnRestoreHud = document.getElementById('btn-restore-hud');
   const btnReset = document.getElementById('btn-reset');
   const btnSound = document.getElementById('btn-sound');
+
+  const qualityBtns = document.querySelectorAll('#quality-tiers .chip-btn');
+  const valQuality = document.getElementById('val-quality');
 
   const ctrlPixel = document.getElementById('ctrl-pixel');
   const valPixel = document.getElementById('val-pixel');
@@ -44,6 +59,23 @@ export function bindForestHud({
   const lucasVariantBtns = document.querySelectorAll('#lucas-variants .chip-btn');
   const lucasActionBtns = document.querySelectorAll('#lucas-actions .chip-btn');
 
+  const btnJournal = document.getElementById('btn-journal');
+  const journalPanel = document.getElementById('journal-panel');
+  const btnCloseJournal = document.getElementById('btn-close-journal');
+  const btnEcoNight = document.getElementById('btn-eco-night');
+  const btnEcoReset = document.getElementById('btn-eco-reset');
+  const valEcoTotal = document.getElementById('val-eco-total');
+  const valEcoDew = document.getElementById('val-eco-dew');
+  const valEcoBeetle = document.getElementById('val-eco-beetle');
+  const valEcoMoth = document.getElementById('val-eco-moth');
+  const rowEcoDew = document.getElementById('journal-row-dew');
+  const rowEcoBeetle = document.getElementById('journal-row-beetle');
+  const rowEcoMoth = document.getElementById('journal-row-moth');
+  const ecoToast = document.getElementById('eco-toast');
+
+  let hasDiscoveredLucas = false;
+  let toastTimer = null;
+
   function toggleOptics(forceState) {
     const shouldOpen = forceState !== undefined ? forceState : opticsPanel.classList.contains('hidden');
     opticsPanel.classList.toggle('hidden', !shouldOpen);
@@ -54,10 +86,17 @@ export function bindForestHud({
     }
   }
 
+  function markLucasDiscovered() {
+    if (hasDiscoveredLucas) return;
+    hasDiscoveredLucas = true;
+    lucasFocusBtn?.classList.remove('is-attention');
+  }
+
   function setActivePreset(key) {
     presetBtns.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.preset === key);
     });
+    if (key === 'lucas' || key === 'portrait') markLucasDiscovered();
   }
 
   function setActiveTime(key) {
@@ -89,12 +128,61 @@ export function bindForestHud({
     });
   }
 
+  function toggleJournal(forceState) {
+    if (!journalPanel || !btnJournal) return;
+    const shouldOpen = forceState !== undefined ? forceState : journalPanel.classList.contains('hidden');
+    journalPanel.classList.toggle('hidden', !shouldOpen);
+    btnJournal.classList.toggle('active', shouldOpen);
+    btnJournal.setAttribute('aria-expanded', String(shouldOpen));
+    if (shouldOpen) toggleOptics(false);
+  }
+
+  function updateEcologyProgress(progress) {
+    if (!progress) return;
+    const { counts, totals, collectedTotal, grandTotal, allComplete } = progress;
+    if (valEcoTotal) valEcoTotal.textContent = allComplete ? `${collectedTotal}/${grandTotal} ★` : `${collectedTotal}/${grandTotal}`;
+    if (btnJournal) btnJournal.classList.toggle('is-complete', allComplete);
+
+    if (valEcoDew) valEcoDew.textContent = `${counts.dew}/${totals.dew}`;
+    if (valEcoBeetle) valEcoBeetle.textContent = `${counts.beetle}/${totals.beetle}`;
+    if (valEcoMoth) valEcoMoth.textContent = `${counts.moth}/${totals.moth}`;
+
+    rowEcoDew?.classList.toggle('is-done', counts.dew >= totals.dew);
+    rowEcoBeetle?.classList.toggle('is-done', counts.beetle >= totals.beetle);
+    rowEcoMoth?.classList.toggle('is-done', counts.moth >= totals.moth);
+  }
+
+  function showEcologyToast(text, { celebrate = false, duration = 2400 } = {}) {
+    if (!ecoToast) return;
+    if (toastTimer !== null) clearTimeout(toastTimer);
+    ecoToast.textContent = text;
+    ecoToast.classList.toggle('is-celebrate', celebrate);
+    ecoToast.classList.add('is-visible');
+    toastTimer = setTimeout(() => {
+      toastTimer = null;
+      ecoToast.classList.remove('is-visible');
+    }, duration);
+  }
+
   function toggleHudHidden(force) {
-    if (force === undefined) document.body.classList.toggle('hud-hidden');
-    else document.body.classList.toggle('hud-hidden', Boolean(force));
+    const nextHidden = force === undefined ? !document.body.classList.contains('hud-hidden') : Boolean(force);
+    document.body.classList.toggle('hud-hidden', nextHidden);
+    btnPhoto?.classList.toggle('active', nextHidden);
+    btnPhoto?.setAttribute('aria-pressed', String(nextHidden));
+    if (nextHidden) {
+      toggleOptics(false);
+      toggleJournal(false);
+    }
   }
 
   // --- Sync DOM controls whenever settings store changes ---
+  function syncQuality(tierKey) {
+    const validKey = QUALITY_TIERS[tierKey] ? tierKey : 'ultra';
+    qualityBtns.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.quality === validKey);
+    });
+    if (valQuality) valQuality.textContent = QUALITY_HINTS[validKey] || validKey;
+  }
   function syncPixel(v) {
     ctrlPixel.value = String(v);
     valPixel.textContent = `${v} px`;
@@ -132,6 +220,7 @@ export function bindForestHud({
     valAmbience.textContent = `${v}%`;
   }
 
+  settings.subscribe('qualityTier', syncQuality);
   settings.subscribe('pixelScale', syncPixel);
   settings.subscribe('dofPercent', syncDof);
   settings.subscribe('beamsPercent', syncBeams);
@@ -143,6 +232,7 @@ export function bindForestHud({
   settings.subscribe('ambiencePercent', syncAmbience);
 
   // Hydrate initial slider labels from settings store
+  syncQuality(settings.get('qualityTier'));
   syncPixel(settings.get('pixelScale'));
   syncDof(settings.get('dofPercent'));
   syncBeams(settings.get('beamsPercent'));
@@ -175,6 +265,14 @@ export function bindForestHud({
     toggleOptics(false);
     btnCloseOptics.blur();
   });
+  btnPhoto?.addEventListener('click', () => {
+    toggleHudHidden();
+    btnPhoto.blur();
+  });
+  btnRestoreHud?.addEventListener('click', () => {
+    toggleHudHidden(false);
+    btnRestoreHud.blur();
+  });
   btnSound.addEventListener('click', () => {
     onToggleSound();
     btnSound.blur();
@@ -182,6 +280,52 @@ export function bindForestHud({
   btnReset.addEventListener('click', () => {
     onReset();
     btnReset.blur();
+  });
+
+  // Light-dismiss drawers on Escape or pointer down outside drawer/trigger
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') {
+      if (!opticsPanel.classList.contains('hidden')) toggleOptics(false);
+      if (journalPanel && !journalPanel.classList.contains('hidden')) toggleJournal(false);
+    }
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!opticsPanel.classList.contains('hidden') && !opticsPanel.contains(e.target) && !btnOptics.contains(e.target)) {
+      toggleOptics(false);
+    }
+    if (
+      journalPanel &&
+      !journalPanel.classList.contains('hidden') &&
+      !journalPanel.contains(e.target) &&
+      !btnJournal.contains(e.target)
+    ) {
+      toggleJournal(false);
+    }
+  });
+
+  btnJournal?.addEventListener('click', () => {
+    toggleJournal();
+    btnJournal.blur();
+  });
+  btnCloseJournal?.addEventListener('click', () => {
+    toggleJournal(false);
+    btnCloseJournal.blur();
+  });
+  btnEcoNight?.addEventListener('click', () => {
+    onSelectTimePreset('night');
+    toggleJournal(false);
+    btnEcoNight.blur();
+  });
+  btnEcoReset?.addEventListener('click', () => {
+    if (onEcologyReset) onEcologyReset();
+    btnEcoReset.blur();
+  });
+
+  qualityBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      settings.set('qualityTier', btn.dataset.quality);
+      btn.blur();
+    });
   });
 
   ctrlPixel.addEventListener('input', () => settings.set('pixelScale', Number(ctrlPixel.value)));
@@ -195,14 +339,24 @@ export function bindForestHud({
   ctrlAmbience.addEventListener('input', () => settings.set('ambiencePercent', Number(ctrlAmbience.value)));
 
   lucasVariantBtns.forEach((btn) => {
-    btn.addEventListener('click', () => onLucasVariant(btn.dataset.variant));
+    btn.addEventListener('click', () => {
+      onLucasVariant(btn.dataset.variant);
+      btn.blur();
+    });
   });
   lucasActionBtns.forEach((btn) => {
-    btn.addEventListener('click', () => onLucasAction(btn.dataset.action));
+    btn.addEventListener('click', () => {
+      onLucasAction(btn.dataset.action);
+      btn.blur();
+    });
   });
 
   return {
     toggleOptics,
+    toggleJournal,
+    updateEcologyProgress,
+    showEcologyToast,
+    markLucasDiscovered,
     setActivePreset,
     setActiveTime,
     setClockText,

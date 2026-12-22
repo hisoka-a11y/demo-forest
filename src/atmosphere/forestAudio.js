@@ -851,6 +851,63 @@ export function createForestAudio({
     return musicBreath;
   }
 
+  /**
+   * Restrained, crystalline Web Audio micro-cue when Lucas collects a forest specimen.
+   * Silently no-ops when forest soundscape is muted so user audio preference is 100% respected.
+   */
+  function playCollectChime(species = 'dew', isAllComplete = false) {
+    if (!ctx || !enabled || ambienceVolume < 0.01) return;
+    const now = ctx.currentTime + 0.01;
+
+    const chimeOut = ctx.createGain();
+    chimeOut.gain.value = 0.055;
+    chimeOut.connect(bioDryBus);
+    chimeOut.connect(bioWetBus);
+
+    const playTone = (offset, dur, f0, f1, peak = 0.9, type = 'sine') => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, now + offset);
+      if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(f1, now + offset + dur);
+      g.gain.setValueAtTime(0.0001, now + offset);
+      g.gain.linearRampToValueAtTime(peak, now + offset + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + offset + dur);
+      osc.connect(g);
+      g.connect(chimeOut);
+      osc.start(now + offset);
+      osc.stop(now + offset + dur + 0.04);
+    };
+
+    if (isAllComplete) {
+      // Serene Ori-inspired pentatonic forest discovery arpeggio (D5 -> F#5 -> A5 -> D6)
+      playTone(0.0, 0.38, 587.3, 587.3, 0.72);
+      playTone(0.11, 0.42, 739.9, 739.9, 0.78);
+      playTone(0.22, 0.48, 880.0, 880.0, 0.85);
+      playTone(0.35, 0.75, 1174.6, 1174.6, 0.92);
+    } else if (species === 'dew') {
+      // Crystal morning water-drop chime
+      playTone(0.0, 0.16, 860, 1320, 0.72);
+      playTone(0.07, 0.34, 1568, 1568, 0.65);
+    } else if (species === 'beetle') {
+      // Warm woodland marimba double-pluck
+      playTone(0.0, 0.16, 440, 440, 0.78, 'triangle');
+      playTone(0.08, 0.28, 659.25, 659.25, 0.85, 'sine');
+    } else {
+      // Shimmering nocturnal lunar-moth bell fifth
+      playTone(0.0, 0.38, 1046.5, 1046.5, 0.75);
+      playTone(0.09, 0.52, 1568.0, 1568.0, 0.85);
+    }
+
+    setTimeout(() => {
+      try {
+        chimeOut.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    }, 1500);
+  }
+
   return {
     toggle,
     setEnabled,
@@ -860,6 +917,7 @@ export function createForestAudio({
     getBgmVolume: () => bgmVolume,
     getAmbienceVolume: () => ambienceVolume,
     getMusicBreath: () => musicBreath,
+    playCollectChime,
     update,
     getDebugState: () => ({
       initialized,

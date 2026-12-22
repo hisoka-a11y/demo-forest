@@ -8,8 +8,10 @@ const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const WORLD_DOWN = new THREE.Vector3(0, -1, 0);
 const MAX_OVERHANG_NY = -0.22; // Allows vertical 90deg bark/boulder walls & gentle overhang shoulders without inverting upside-down
 const JUMP_GRAVITY = 16.0;
+const TAP_JUMP_POWER = 0.12;
 const TRAJ_MAX_STEPS = 28;
 const TRAJ_STEP_DT = 0.065;
+const TRAJ_FRAMING_TS = [0.2, 0.42, 0.62, 0.84];
 
 function smoothStep01(x) {
   const t = THREE.MathUtils.clamp(x, 0, 1);
@@ -297,7 +299,7 @@ export function createLucasController(
   nightReadabilityLight.name = 'LucasNightReadabilityLight';
   rootGroup.add(nightReadabilityLight);
 
-  const worldSilkGeo = new THREE.CylinderGeometry(0.012, 0.012, 1.0, 5, 1);
+  const worldSilkGeo = new THREE.CylinderGeometry(0.0065, 0.0065, 1.0, 5, 1);
   worldSilkGeo.translate(0, 0.5, 0);
   const worldSilkMat = new THREE.MeshBasicMaterial({
     color: '#eefce4',
@@ -315,21 +317,27 @@ export function createLucasController(
   arcGroup.visible = false;
   arcGroup.name = 'LucasJumpPreviewArc';
 
-  const arcDotGeo = new THREE.BoxGeometry(0.036, 0.036, 0.036);
-  const arcDotMat = new THREE.MeshBasicMaterial({
-    color: '#d8fa88',
+  const arcDotGeo = new THREE.BoxGeometry(0.085, 0.085, 0.085);
+  const arcDotMatA = new THREE.MeshBasicMaterial({
+    color: '#ffb340',
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.94,
+    depthWrite: false
+  });
+  const arcDotMatB = new THREE.MeshBasicMaterial({
+    color: '#fff6d8',
+    transparent: true,
+    opacity: 0.94,
     depthWrite: false
   });
   const arcDots = [];
   for (let i = 0; i < ARC_DOT_COUNT; i++) {
-    const dot = new THREE.Mesh(arcDotGeo, arcDotMat);
+    const dot = new THREE.Mesh(arcDotGeo, i % 2 === 0 ? arcDotMatA : arcDotMatB);
     arcGroup.add(dot);
     arcDots.push(dot);
   }
 
-  const landingRingGeo = new THREE.RingGeometry(0.24 * scale, 0.34 * scale, 16);
+  const landingRingGeo = new THREE.RingGeometry(0.26 * scale, 0.4 * scale, 16);
   landingRingGeo.rotateX(-Math.PI / 2);
   const landingRingMat = new THREE.MeshBasicMaterial({
     color: '#d8fa88',
@@ -427,8 +435,12 @@ export function createLucasController(
   let isWalkingByInput = false;
   let walkElapsed = 0;
   let manualActionLock = false;
+  let celebrationTimer = 0;
+  let pendingCelebration = false;
   let chargeState = null;
   let jumpState = null;
+  let lastPreviewCount = 0;
+  let silkNearFade = 1;
   let onActionSync = null;
 
   // Scratch vectors inside update()
@@ -446,13 +458,18 @@ export function createLucasController(
   const _silkFrom = new THREE.Vector3();
   const _silkTo = new THREE.Vector3();
   const _silkVec = new THREE.Vector3();
+  const _silkMid = new THREE.Vector3();
+  const _silkClosest = new THREE.Vector3();
   const _lookTarget = new THREE.Vector3();
   const _shadowQuat = new THREE.Quaternion();
   const _shadowOrigin = new THREE.Vector3();
   const _landForward = new THREE.Vector3();
   const _landRight = new THREE.Vector3();
 
-  function syncShadowAndReadabilityLight(nightFactor, isAirborne = false) {
+  function syncShadowAndReadabilityLight(nightFactor, isAirborne = false, camera = null) {
+    const camDist = camera ? camera.position.distanceTo(currentPos) : 0;
+    const farFactor = camera ? smoothStep01((camDist - 15.0) / 11.0) : 0;
+
     if (isAirborne) {
       // Cast directly down onto whatever surface (log, boulder, valley floor) lies beneath flying Lucas!
       _shadowOrigin.copy(currentPos).addScaledVector(WORLD_UP, 0.15);
@@ -465,7 +482,7 @@ export function createLucasController(
         contactShadowMesh.quaternion.copy(_shadowQuat);
         const sc = THREE.MathUtils.lerp(1.0, 0.42, hNorm);
         contactShadowMesh.scale.set(sc, 1, sc);
-        const baseOp = THREE.MathUtils.lerp(0.56, 0.36, nightFactor);
+        const baseOp = THREE.MathUtils.lerp(0.56, 0.36, nightFactor) + farFactor * 0.12;
         contactShadowMat.opacity = baseOp * THREE.MathUtils.lerp(1.0, 0.22, hNorm);
       } else {
         contactShadowMesh.visible = false;
@@ -474,15 +491,22 @@ export function createLucasController(
       contactShadowMesh.visible = true;
       contactShadowMesh.position.copy(currentPos).addScaledVector(currentUp, 0.018);
       contactShadowMesh.quaternion.copy(currentQuat);
-      contactShadowMesh.scale.set(1, 1, 1);
-      contactShadowMat.opacity = THREE.MathUtils.lerp(0.56, 0.36, nightFactor);
+      contactShadowMesh.scale.set(1 + farFactor * 0.16, 1, 1 + farFactor * 0.16);
+      contactShadowMat.opacity = THREE.MathUtils.lerp(0.56, 0.36, nightFactor) + farFactor * 0.14;
     }
 
     nightReadabilityLight.position
       .copy(currentPos)
       .addScaledVector(currentUp, 0.5 * scale)
       .addScaledVector(currentForward, 0.55 * scale);
-    nightReadabilityLight.intensity = nightFactor * 0.42;
+    // Keep close-up lighting 100% pure; add a delicate warm sunbeam catch only in distant overview shots
+    const farDayBoost = farFactor * (1.0 - nightFactor) * 0.36;
+    nightReadabilityLight.color.setRGB(
+      THREE.MathUtils.lerp(1.0, 0.78, nightFactor),
+      THREE.MathUtils.lerp(0.92, 0.9, nightFactor),
+      THREE.MathUtils.lerp(0.72, 0.98, nightFactor)
+    );
+    nightReadabilityLight.intensity = nightFactor * 0.42 + farDayBoost;
   }
 
   function applyInstantHomePose() {
@@ -491,6 +515,8 @@ export function createLucasController(
     manualActionLock = false;
     chargeState = null;
     jumpState = null;
+    lastPreviewCount = 0;
+    silkNearFade = 1;
     needsFineGroundFit = false;
     worldSilkMesh.visible = false;
     arcGroup.visible = false;
@@ -562,9 +588,9 @@ export function createLucasController(
     _launchDir.normalize();
 
     const p = THREE.MathUtils.clamp(power, 0, 1);
-    const vHoriz = THREE.MathUtils.lerp(3.6, 6.4, p);
+    const vHoriz = THREE.MathUtils.lerp(1.55, 4.8, Math.pow(p, 1.15));
     const uphillBonus = Math.max(0, currentForward.y) * 1.4;
-    const vUp = THREE.MathUtils.lerp(4.2, 11.2, p) + uphillBonus;
+    const vUp = THREE.MathUtils.lerp(4.6, 9.4, p) + uphillBonus;
 
     _sweepStart.copy(currentPos).addScaledVector(currentUp, 0.1 * scale);
     _sweepVel.set(_launchDir.x * vHoriz, vUp, _launchDir.z * vHoriz);
@@ -672,11 +698,13 @@ export function createLucasController(
     arcGroup.visible = true;
     const isMajor = plan.isMajorLeap;
     if (isMajor) {
-      arcDotMat.color.set(nightFactor > 0.45 ? '#72ffee' : '#ffe97a');
-      landingRingMat.color.set(nightFactor > 0.45 ? '#72ffee' : '#ffe97a');
+      arcDotMatA.color.set(nightFactor > 0.45 ? '#ffb84a' : '#ff9f2e');
+      arcDotMatB.color.set(nightFactor > 0.45 ? '#ffe9b8' : '#fff4d2');
+      landingRingMat.color.set(nightFactor > 0.45 ? '#ffcf6e' : '#ffb340');
     } else {
-      arcDotMat.color.set(nightFactor > 0.45 ? '#96e8ff' : '#d8fa88');
-      landingRingMat.color.set(nightFactor > 0.45 ? '#96e8ff' : '#d8fa88');
+      arcDotMatA.color.set(nightFactor > 0.45 ? '#a8f2dc' : '#c8f06a');
+      arcDotMatB.color.set(nightFactor > 0.45 ? '#e6fff8' : '#fff9e2');
+      landingRingMat.color.set(nightFactor > 0.45 ? '#a8f2dc' : '#d8fa88');
     }
 
     const flowOffset = (elapsed * 3.8) % 1.0;
@@ -702,6 +730,7 @@ export function createLucasController(
 
     isWalkingByInput = false;
     manualActionLock = false;
+    lastPreviewCount = 0;
     needsFineGroundFit = false;
     arcGroup.visible = false;
 
@@ -739,14 +768,16 @@ export function createLucasController(
     const wasCharged = chargeState.visualCharging;
     const power = chargeState.power;
     chargeState = null;
+    lastPreviewCount = 0;
     arcGroup.visible = false;
-    return launchJump({ power: wasCharged ? power : 0.15, alreadyCrouched: wasCharged });
+    return launchJump({ power: wasCharged ? power : TAP_JUMP_POWER, alreadyCrouched: wasCharged });
   }
 
   function cancelJumpCharge() {
     if (!chargeState) return;
     const wasCharged = chargeState.visualCharging;
     chargeState = null;
+    lastPreviewCount = 0;
     arcGroup.visible = false;
     if (wasCharged && !jumpState) {
       spider.setAction('idle');
@@ -800,6 +831,44 @@ export function createLucasController(
       )
     );
     return { pos: camPos, target: lookTarget, focusRange: 2.8 };
+  }
+
+  function getGameplayFollowPose(cfg = {}) {
+    const lookTarget = getLookTarget(new THREE.Vector3());
+    const az = cfg.azimuth ?? 0.28;
+    const el = cfg.elevation ?? 0.48;
+    const dist = cfg.distance ?? 7.8;
+    const camPos = lookTarget.clone().add(
+      new THREE.Vector3(
+        Math.sin(az) * Math.cos(el) * dist,
+        Math.sin(el) * dist,
+        Math.cos(az) * Math.cos(el) * dist
+      )
+    );
+    return {
+      pos: camPos,
+      target: lookTarget,
+      focusRange: cfg.focusRange ?? 8.4,
+      transitionDuration: cfg.transitionDuration ?? 0.9
+    };
+  }
+
+  function getTrajectoryFraming(outLand, outSamples) {
+    if (chargeState && chargeState.visualCharging && lastPreviewCount > 1) {
+      outLand.copy(_previewPose.pos);
+      for (let i = 0; i < TRAJ_FRAMING_TS.length; i++) {
+        sampleTrajectory(_previewPoints, lastPreviewCount, TRAJ_FRAMING_TS[i], outSamples[i]);
+      }
+      return TRAJ_FRAMING_TS.length;
+    }
+    if (jumpState && jumpState.pointCount > 1) {
+      outLand.copy(jumpState.landPose.pos);
+      for (let i = 0; i < TRAJ_FRAMING_TS.length; i++) {
+        sampleTrajectory(_jumpPoints, jumpState.pointCount, TRAJ_FRAMING_TS[i], outSamples[i]);
+      }
+      return TRAJ_FRAMING_TS.length;
+    }
+    return 0;
   }
 
   function computeCameraRelativeDesiredTangent(keysDown, camera, outDir) {
@@ -942,7 +1011,7 @@ export function createLucasController(
         currentPos.copy(jumpState.startPos);
         currentQuat.copy(jumpState.startQuat);
         worldSilkMesh.visible = false;
-        syncShadowAndReadabilityLight(nightFactor, false);
+        syncShadowAndReadabilityLight(nightFactor, false, camera);
       } else if (p < 0.64) {
         const air = (p - 0.28) / 0.36;
         const easeAir = smoothStep01(air);
@@ -952,27 +1021,44 @@ export function createLucasController(
         currentUp.copy(WORLD_UP).applyQuaternion(currentQuat).normalize();
         currentForward.set(0, 0, 1).applyQuaternion(currentQuat).normalize();
 
-        syncShadowAndReadabilityLight(nightFactor, true);
+        syncShadowAndReadabilityLight(nightFactor, true, camera);
 
+        silkNearFade = 1;
         if (jumpState.isMajorLeap || air > 0.08) {
           _silkFrom.copy(jumpState.silkAnchor);
           _silkTo
             .copy(currentPos)
-            .addScaledVector(currentUp, 0.24 * scale)
-            .addScaledVector(currentForward, -0.42 * scale);
+            .addScaledVector(currentUp, 0.26 * scale)
+            .addScaledVector(currentForward, -0.5 * scale);
           _silkVec.subVectors(_silkTo, _silkFrom);
           const len = _silkVec.length();
           if (len > 0.14) {
-            worldSilkMesh.visible = true;
-            worldSilkMesh.position.copy(_silkFrom);
-            worldSilkMesh.scale.set(1, len, 1);
-            worldSilkMesh.quaternion.setFromUnitVectors(WORLD_UP, _silkVec.normalize());
-            worldSilkMat.opacity = 0.48;
-            worldSilkMat.color.setRGB(
-              THREE.MathUtils.lerp(0.92, 0.72, nightFactor),
-              THREE.MathUtils.lerp(0.98, 0.94, nightFactor),
-              THREE.MathUtils.lerp(0.9, 1.0, nightFactor)
-            );
+            _silkMid.copy(_silkFrom).add(_silkTo).multiplyScalar(0.5);
+            let nearFade = 1;
+            let midCamDist = 7;
+            if (camera) {
+              const segLenSq = _silkVec.lengthSq();
+              _silkClosest.subVectors(camera.position, _silkFrom);
+              const t = segLenSq > 1e-6 ? THREE.MathUtils.clamp(_silkClosest.dot(_silkVec) / segLenSq, 0, 1) : 0;
+              _silkClosest.copy(_silkFrom).addScaledVector(_silkVec, t);
+              const camSegDist = _silkClosest.distanceTo(camera.position);
+              nearFade = smoothStep01((camSegDist - 1.1) / 1.6);
+              midCamDist = _silkMid.distanceTo(camera.position);
+            }
+            silkNearFade = nearFade;
+            worldSilkMat.opacity = 0.42 * nearFade;
+            worldSilkMesh.visible = worldSilkMat.opacity > 0.015;
+            if (worldSilkMesh.visible) {
+              const thickness = THREE.MathUtils.clamp(midCamDist / 6.5, 0.55, 2.6);
+              worldSilkMesh.position.copy(_silkFrom);
+              worldSilkMesh.scale.set(thickness, len, thickness);
+              worldSilkMesh.quaternion.setFromUnitVectors(WORLD_UP, _silkVec.normalize());
+              worldSilkMat.color.setRGB(
+                THREE.MathUtils.lerp(0.9, 0.72, nightFactor),
+                THREE.MathUtils.lerp(0.95, 0.9, nightFactor),
+                THREE.MathUtils.lerp(0.86, 0.96, nightFactor)
+              );
+            }
           }
         }
       } else if (p < 0.84) {
@@ -994,10 +1080,10 @@ export function createLucasController(
           spawnLandingDust(currentPos, currentUp, _landForward, _landRight, currentSurfaceKind, nightFactor);
         }
 
-        syncShadowAndReadabilityLight(nightFactor, false);
+        syncShadowAndReadabilityLight(nightFactor, false, camera);
 
         if (worldSilkMesh.visible) {
-          worldSilkMat.opacity = Math.max(0, 0.48 * (1.0 - landT));
+          worldSilkMat.opacity = Math.max(0, 0.42 * (1.0 - landT) * silkNearFade);
           if (worldSilkMat.opacity <= 0.01) worldSilkMesh.visible = false;
         }
       } else {
@@ -1006,8 +1092,14 @@ export function createLucasController(
         if (hasMoveKey) {
           isWalkingByInput = true;
           walkElapsed = 0;
+          pendingCelebration = false;
           spider.setAction('walk');
           notifyAction('walk');
+        } else if (pendingCelebration) {
+          pendingCelebration = false;
+          celebrationTimer = 1.15;
+          spider.setAction('wave');
+          notifyAction('wave');
         } else {
           spider.setAction('idle');
           notifyAction('idle');
@@ -1024,10 +1116,10 @@ export function createLucasController(
     if (chargeState) {
       chargeState.elapsed += dt;
       chargeState.power = THREE.MathUtils.clamp((chargeState.elapsed - 0.16) / 0.85, 0, 1);
+      isWalkingByInput = false;
 
       if (chargeState.elapsed >= 0.16 && !chargeState.visualCharging) {
         chargeState.visualCharging = true;
-        isWalkingByInput = false;
         manualActionLock = false;
         spider.setAction('charge', { instant: false });
         notifyAction('charge');
@@ -1043,17 +1135,32 @@ export function createLucasController(
         }
 
         const previewPlan = sweepBallisticJump(chargeState.power, _previewPoints, false, _previewPose);
+        lastPreviewCount = previewPlan.pointCount;
         updatePreviewArc(previewPlan, elapsed, nightFactor);
-        syncShadowAndReadabilityLight(nightFactor, false);
+        syncShadowAndReadabilityLight(nightFactor, false, camera);
         spider.group.position.copy(currentPos);
         spider.group.quaternion.copy(currentQuat);
         spider.update(dt, elapsed, { nightFactor });
         return;
       }
+
+      lastPreviewCount = 0;
+      arcGroup.visible = false;
+      if (spider.getAction() === 'walk') {
+        spider.setAction('idle');
+        notifyAction('idle');
+      }
+      syncShadowAndReadabilityLight(nightFactor, false, camera);
+      spider.group.position.copy(currentPos);
+      spider.group.quaternion.copy(currentQuat);
+      spider.update(dt, elapsed, { nightFactor });
+      return;
     }
 
     // 3. General BVH 3D Surface Crawling via WASD
     if (hasMoveKey && camera) {
+      celebrationTimer = 0;
+      pendingCelebration = false;
       if (!isWalkingByInput) {
         isWalkingByInput = true;
         manualActionLock = false;
@@ -1103,6 +1210,14 @@ export function createLucasController(
         }
       }
 
+      if (celebrationTimer > 0) {
+        celebrationTimer = Math.max(0, celebrationTimer - dt);
+        if (celebrationTimer <= 0 && !manualActionLock && spider.getAction() === 'wave') {
+          spider.setAction('idle');
+          notifyAction('idle');
+        }
+      }
+
       if (needsFineGroundFit) {
         // Re-snap cleanly onto surface & fit 8 feet flush
         _rayOrigin.copy(surfacePos).addScaledVector(surfaceUp, 0.45 * scale);
@@ -1128,7 +1243,7 @@ export function createLucasController(
       currentForward.set(0, 0, 1).applyQuaternion(currentQuat).normalize();
     }
 
-    syncShadowAndReadabilityLight(nightFactor, false);
+    syncShadowAndReadabilityLight(nightFactor, false, camera);
     spider.group.position.copy(currentPos);
     spider.group.quaternion.copy(currentQuat);
     spider.update(dt, elapsed, { nightFactor, continuousWalk: isWalkingByInput });
@@ -1149,6 +1264,47 @@ export function createLucasController(
     reset,
     getLookTarget,
     getCloseupCameraPose,
+    getGameplayFollowPose,
+    getTrajectoryFraming,
+    getPosition(out = new THREE.Vector3()) {
+      return out.copy(currentPos);
+    },
+    isAirborne() {
+      if (!jumpState) return false;
+      const p = jumpState.animElapsed / 2.3;
+      return p >= 0.28 && p < 0.64;
+    },
+    isPounceActive() {
+      if (!jumpState) return false;
+      const p = jumpState.animElapsed / 2.3;
+      return p >= 0.28 && p <= 0.74;
+    },
+    isJumpWindup() {
+      if (!jumpState) return false;
+      const p = jumpState.animElapsed / 2.3;
+      return p < 0.28;
+    },
+    isCharging() {
+      return Boolean(chargeState);
+    },
+    isWalking() {
+      return isWalkingByInput;
+    },
+    isJumping() {
+      return Boolean(jumpState);
+    },
+    playCelebrationWave() {
+      if (jumpState) {
+        pendingCelebration = true;
+        return;
+      }
+      if (!isWalkingByInput && !chargeState) {
+        celebrationTimer = 1.15;
+        manualActionLock = false;
+        spider.setAction('wave');
+        notifyAction('wave');
+      }
+    },
     update,
     getState: () => ({
       surface: SURFACE_KIND_NAMES[currentSurfaceKind] || 'log',
@@ -1156,7 +1312,7 @@ export function createLucasController(
       up: currentUp.toArray().map((v) => Number(v.toFixed(2))),
       action: spider.getAction(),
       variant: spider.getVariant(),
-      isCharging: Boolean(chargeState && chargeState.visualCharging),
+      isCharging: Boolean(chargeState),
       isJumping: Boolean(jumpState),
       isWalking: isWalkingByInput
     })

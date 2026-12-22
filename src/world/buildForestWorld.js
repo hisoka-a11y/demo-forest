@@ -9,6 +9,7 @@ import { createForestCanopyAndFlora, createForestSkyDome } from './forestCanopy.
 import { createFallingLeaves } from './fallingLeaves.js';
 import { createForestSurfaceCollider } from './surfaceCollider.js';
 import { createLucasController } from './lucasController.js';
+import { createMicroEcology } from './microEcology.js';
 
 /**
  * Assembles the 3D pixel-art primordial forest world scene, lighting rig,
@@ -25,7 +26,9 @@ export function buildForestWorld(levelConfig) {
   const sunDir = forestUniforms.uSunDir.value;
 
   const sunLight = new THREE.DirectionalLight(lighting.sunColor, lighting.sunIntensity);
-  sunLight.position.copy(sunDir).multiplyScalar(lighting.sunDistance);
+  const shadowAnchor = new THREE.Vector3(0, 3.0, 0.5);
+  sunLight.target.position.copy(shadowAnchor);
+  sunLight.position.copy(shadowAnchor).addScaledVector(sunDir, lighting.sunDistance);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(lighting.shadow.mapSize, lighting.shadow.mapSize);
   sunLight.shadow.camera.near = lighting.shadow.near;
@@ -37,6 +40,7 @@ export function buildForestWorld(levelConfig) {
   sunLight.shadow.bias = lighting.shadow.bias;
   sunLight.shadow.normalBias = lighting.shadow.normalBias;
   worldScene.add(sunLight);
+  worldScene.add(sunLight.target);
 
   const hemiLight = new THREE.HemisphereLight(
     lighting.hemi.skyColor,
@@ -112,6 +116,10 @@ export function buildForestWorld(levelConfig) {
   });
   worldScene.add(lucasCtrl.group);
 
+  // Day/Night Micro-Ecology interactive specimens (morning dew, alert amber beetles, nocturnal lunar moths)
+  const microEcology = createMicroEcology({ surfaceCollider, fallenTrees });
+  worldScene.add(microEcology.group);
+
   return {
     worldScene,
     textures,
@@ -121,7 +129,8 @@ export function buildForestWorld(levelConfig) {
       heroBounceUpper,
       heroBounceLower,
       hollowBounce,
-      sunDistance: lighting.sunDistance
+      sunDistance: lighting.sunDistance,
+      shadowAnchor
     },
     skyDome,
     terrain,
@@ -131,6 +140,7 @@ export function buildForestWorld(levelConfig) {
     canopyAndFlora,
     fallingLeaves,
     surfaceCollider,
-    lucasCtrl
+    lucasCtrl,
+    microEcology
   };
 }
