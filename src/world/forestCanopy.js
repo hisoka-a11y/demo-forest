@@ -221,25 +221,25 @@ export function createForestCanopyAndFlora(textures) {
   // Materials
   const giantBarkMat = createPixelForestMaterial({
     map: textures.bark,
-    color: '#c9af98',
+    color: '#a89c8e',
     vertexColors: true,
-    dappleStrength: 0.45,
+    dappleStrength: 0.36,
     celSteps: 4.0,
-    rimStrength: 0.12,
+    rimStrength: 0.08,
     cameraFadeDist: 7.5
   });
 
   const canopyMat = createPixelForestMaterial({
     map: textures.canopy,
-    color: '#cde3aa',
+    color: '#a2bc94',
     alphaTest: 0.44,
     side: THREE.DoubleSide,
     windStrength: 0.14,
     windSpeed: 0.9,
-    subsurface: 0.42,
-    dappleStrength: 0.55,
+    subsurface: 0.32,
+    dappleStrength: 0.44,
     celSteps: 4.0,
-    rimStrength: 0.14,
+    rimStrength: 0.08,
     cameraFadeDist: 7.5
   });
 
@@ -291,15 +291,15 @@ export function createForestCanopyAndFlora(textures) {
 
   const floorFernMat = createPixelForestMaterial({
     map: textures.fern,
-    color: '#d8efbe',
+    color: '#96b48c',
     alphaTest: 0.44,
     side: THREE.DoubleSide,
-    windStrength: 0.11,
-    windSpeed: 1.25,
-    subsurface: 0.42,
-    dappleStrength: 0.72,
+    windStrength: 0.1,
+    windSpeed: 1.2,
+    subsurface: 0.22,
+    dappleStrength: 0.55,
     celSteps: 4.0,
-    rimStrength: 0.16,
+    rimStrength: 0.06,
     cameraFadeDist: 2.8,
     occluderFade: true
   });
@@ -412,7 +412,7 @@ export function createForestCanopyAndFlora(textures) {
         const bs = range(rng, 0.85, 1.85);
         dummy.scale.set(bs, bs * 0.72, bs);
         dummy.updateMatrix();
-        cTmp.set('#386831').lerp(new THREE.Color('#86be4a'), range(rng, 0.1, 0.75));
+        cTmp.set('#284c2c').lerp(new THREE.Color('#5a8444'), range(rng, 0.1, 0.7));
         canopyEntries.push({ matrix: dummy.matrix.clone(), color: cTmp.clone() });
       }
 
@@ -444,7 +444,7 @@ export function createForestCanopyAndFlora(textures) {
     dummy.scale.set(s, s * 0.74, s);
     dummy.updateMatrix();
     const sunSpot = Math.exp(-Math.pow((x - 1.0) / 8.5, 2));
-    cTmp.set('#376430').lerp(new THREE.Color('#98ca52'), sunSpot * 0.65 + range(rng, 0.05, 0.3));
+    cTmp.set('#25462a').lerp(new THREE.Color('#648e48'), sunSpot * 0.55 + range(rng, 0.05, 0.25));
     canopyEntries.push({ matrix: dummy.matrix.clone(), color: cTmp.clone() });
   }
 
@@ -493,48 +493,39 @@ export function createForestCanopyAndFlora(textures) {
     }
   };
 
-  // A. Sunlit mossy valley hollow underneath Tree B's arch (lower-right glade from bg-02!)
+  // A. Quiet mossy valley hollow underneath Tree B's arch (restrained pockets preserving dark negative space!)
   const gladeFerns = [
-    [2.6, 0.9, 1.05],
-    [4.4, 1.5, 1.18],
-    [6.5, 0.2, 1.25],
-    [8.2, 1.2, 1.38],
-    [5.6, -1.5, 1.12],
-    [0.8, 1.6, 0.92]
+    [4.6, 1.4, 0.92],
+    [7.8, 0.9, 1.08],
+    [5.8, -1.6, 0.94]
   ];
   for (const [fx, fz, fs] of gladeFerns) {
-    pushGroundFernRosette(fx, fz, fs, 7, '#649e38', '#cdf06e');
+    pushGroundFernRosette(fx, fz, fs, 5, '#2b4f2c', '#628e42');
   }
 
-  // B. Foreground dramatic mossy fern banks framing bottom-left & bottom-right of the elevated overview!
-  //    These sit at z = 9.5..17.5 so the tilt-shift DOF renders them in luscious creamy soft bokeh!
+  // B. Foreground mossy fern banks framing outer corners without overcrowding the lower visual-rest zone
   const fgFerns = [
-    // Bottom-left lush foreground fern cluster (matching bg-02 bottom-left!)
-    [-9.5, 11.2, 2.05, 9],
-    [-6.6, 12.6, 1.85, 8],
-    [-11.8, 9.5, 1.9, 8],
-    [-4.2, 14.2, 1.65, 7],
-    // Bottom-right lush foreground fern cluster (matching bg-02 bottom-right!)
-    [9.4, 10.6, 2.0, 9],
-    [6.6, 12.5, 1.8, 8],
-    [11.6, 8.8, 1.85, 8],
-    [3.8, 14.4, 1.55, 7],
-    // Near foreground mossy tufts along lower edge for gentle macro depth framing
-    [-1.4, 15.8, 1.45, 6],
-    [1.6, 16.0, 1.38, 6]
+    // Bottom-left restrained foreground fern bank
+    [-9.8, 11.4, 1.75, 7],
+    [-6.9, 13.0, 1.55, 6],
+    [-12.0, 9.6, 1.65, 6],
+    // Bottom-right restrained foreground fern bank
+    [9.8, 10.8, 1.75, 7],
+    [6.9, 12.9, 1.5, 6],
+    [11.8, 9.0, 1.6, 6]
   ];
   for (const [fx, fz, fs, cnt] of fgFerns) {
-    pushGroundFernRosette(fx, fz, fs, cnt, '#274d24', '#6da53d', 0.15);
+    pushGroundFernRosette(fx, fz, fs, cnt, '#1b3824', '#466e36', 0.12);
   }
 
-  // C. Natural woodland ferns scattered across the clearing floor & around giant tree roots
-  for (let i = 0; i < 68; i++) {
+  // C. Sparse, quiet woodland fern islands around outer clearing & tree roots (keeps central valley calm)
+  for (let i = 0; i < 34; i++) {
     const ang = rng() * Math.PI * 2;
-    const rad = range(rng, 4.5, 22.0);
+    const rad = range(rng, 7.6, 22.0);
     const fx = Math.cos(ang) * rad;
     const fz = Math.sin(ang) * rad;
-    const sc = range(rng, 0.72, 1.42);
-    pushGroundFernRosette(fx, fz, sc, Math.floor(range(rng, 5, 8)), '#35662b', '#8ec448');
+    const sc = range(rng, 0.68, 1.24);
+    pushGroundFernRosette(fx, fz, sc, Math.floor(range(rng, 4, 6)), '#224028', '#527a3c');
   }
 
   const floorFernInst = new THREE.InstancedMesh(fernGeo, floorFernMat, fernInstances.length);

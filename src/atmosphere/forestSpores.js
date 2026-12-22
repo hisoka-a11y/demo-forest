@@ -183,10 +183,12 @@ export function createForestSpores({ count = 420 } = {}) {
         vColor = mix(aColor * uDayTint, nightCol, uNightFactor);
         vGlowBoost = uGlowBoost * (isFirefly ? mix(1.0, 1.25, uNightFactor) : 1.0);
 
-        // Crisp tiny pixel mote in focus, creamy large bokeh orb when out of focus!
-        float basePx = (2.8 + aScale * 2.8) * sizeBoost * (18.0 / max(5.0, vViewDepth));
+        // Crisp delicate daytime pollen mote in focus (never competing with Lucas/dewdrops),
+        // expanding into creamy bokeh orb when out of focus or pulsing as a nocturnal firefly!
+        float daySizeScale = mix(0.76, 1.0, uNightFactor);
+        float basePx = (2.6 + aScale * 2.5) * sizeBoost * daySizeScale * (18.0 / max(5.0, vViewDepth));
         float bokehExpand = 1.0 + vBlur * 3.1;
-        gl_PointSize = clamp(basePx * bokehExpand * uDpr, 2.0, 36.0 * uDpr);
+        gl_PointSize = clamp(basePx * bokehExpand * uDpr, 2.0, 34.0 * uDpr);
 
         gl_Position = projectionMatrix * mvPosition;
       }
@@ -196,6 +198,7 @@ export function createForestSpores({ count = 420 } = {}) {
       uniform vec2 uResolution;
       uniform float uCameraNear;
       uniform float uCameraFar;
+      uniform float uNightFactor;
 
       varying vec3 vColor;
       varying float vBlur;
@@ -229,11 +232,13 @@ export function createForestSpores({ count = 420 } = {}) {
         float bokehDisc = pow(smoothstep(1.0, 0.18, rCircle), 1.35) * 0.85;
         float shape = mix(crispPixel, bokehDisc, blurT);
 
-        // Conserve luminous energy when bokeh orb expands
-        float energy = mix(0.95, 0.22, clamp(vBlur, 0.0, 1.0));
+        // Conserve luminous energy; keep daytime in-focus dust motes whisper-soft so they never steal focus from Lucas
+        float baseEnergy = mix(0.56, 0.92, uNightFactor);
+        float energy = mix(baseEnergy, 0.22, clamp(vBlur, 0.0, 1.0));
         float alpha = shape * energy * vTwinkle * occ;
 
-        gl_FragColor = vec4(vColor * alpha * 1.3 * vGlowBoost, alpha);
+        float lumGain = mix(1.04, 1.32, uNightFactor);
+        gl_FragColor = vec4(vColor * alpha * lumGain * vGlowBoost, alpha);
       }
     `
   });

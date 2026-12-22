@@ -55,11 +55,11 @@ export function createForestTerrain(textures) {
     // Deep mossy shadow right under the lower fallen log
     const logShadow = Math.exp(-Math.pow((z - 3.6) / 2.6, 2) - Math.pow((x + 0.5) / 9.5, 2));
 
-    let r = 0.55 + midMoss * 0.3 + gladeSun * 0.62 - logShadow * 0.22;
-    let g = 0.68 + midMoss * 0.34 + gladeSun * 0.58 - logShadow * 0.22;
-    let b = 0.48 + midMoss * 0.18 + gladeSun * 0.15 - logShadow * 0.12;
+    let r = 0.44 + midMoss * 0.2 + gladeSun * 0.32 - logShadow * 0.16;
+    let g = 0.56 + midMoss * 0.24 + gladeSun * 0.34 - logShadow * 0.16;
+    let b = 0.44 + midMoss * 0.14 + gladeSun * 0.1 - logShadow * 0.09;
 
-    colors.push(Math.max(0.2, r), Math.max(0.24, g), Math.max(0.2, b));
+    colors.push(Math.max(0.16, r), Math.max(0.2, g), Math.max(0.18, b));
   }
 
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -67,11 +67,11 @@ export function createForestTerrain(textures) {
 
   const floorMat = createPixelForestMaterial({
     map: textures.floor,
-    color: '#d8ecc2',
+    color: '#a6c09d',
     vertexColors: true,
-    dappleStrength: 0.78,
+    dappleStrength: 0.62,
     celSteps: 4.0,
-    rimStrength: 0.08
+    rimStrength: 0.04
   });
 
   const terrainMesh = new THREE.Mesh(geo, floorMat);
@@ -93,11 +93,11 @@ export function createForestTerrain(textures) {
     z *= disp * 1.1;
     rPos.setXYZ(i, x, y, z);
 
-    // Mossy green top cap, cool damp slate rock underside
+    // Calm mossy top cap, cool damp slate-teal rock underside (recedes behind hero logs)
     const top = THREE.MathUtils.clamp((y + 0.15) * 1.6, 0, 1);
-    const cr = THREE.MathUtils.lerp(0.32, 0.62, top);
-    const cg = THREE.MathUtils.lerp(0.38, 0.85, top);
-    const cb = THREE.MathUtils.lerp(0.37, 0.42, top);
+    const cr = THREE.MathUtils.lerp(0.24, 0.46, top);
+    const cg = THREE.MathUtils.lerp(0.32, 0.64, top);
+    const cb = THREE.MathUtils.lerp(0.34, 0.38, top);
     rCols.push(cr, cg, cb);
   }
   rockGeo.setAttribute('color', new THREE.Float32BufferAttribute(rCols, 3));
@@ -105,11 +105,11 @@ export function createForestTerrain(textures) {
 
   const rockMat = createPixelForestMaterial({
     map: textures.moss,
-    color: '#b7cf9c',
+    color: '#94ad88',
     vertexColors: true,
-    dappleStrength: 0.65,
+    dappleStrength: 0.52,
     celSteps: 4.0,
-    rimStrength: 0.14
+    rimStrength: 0.08
   });
 
   const boulderSpots = [
@@ -159,7 +159,7 @@ export function createForestTerrain(textures) {
     dummy.scale.set(b.sx, b.sy, b.sz);
     dummy.updateMatrix();
     rockInst.setMatrixAt(idx, dummy.matrix);
-    cTmp.set('#87ad5f').lerp(new THREE.Color('#c8e47c'), range(rng, 0.0, 0.55));
+    cTmp.set('#567452').lerp(new THREE.Color('#86a468'), range(rng, 0.0, 0.48));
     rockInst.setColorAt(idx, cTmp);
   });
 

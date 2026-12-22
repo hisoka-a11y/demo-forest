@@ -96,7 +96,7 @@ export const LEVEL_CONFIG = {
   ],
 
   atmosphere: {
-    sporeCount: 260,
+    sporeCount: 165,
     tiltStrength: 0.38,
     baseHoursPerSec: 24 / 96 // 1.0x = 96s per full 24h cycle
   },
