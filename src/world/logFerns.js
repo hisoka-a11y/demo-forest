@@ -401,16 +401,18 @@ export function createLogFerns(textures, fallenTrees) {
   // =========================================================================
 
   // --- 1) HERO PLUME FERNS + FIDDLEHEADS (3 iconic fountain anchors) ---
-  // #1 Upper-right crest before the bare splintered broken trunk crown (signature bg-02 silhouette!)
+  // #1 Upper-right crest before the bare splintered broken trunk crown:
+  // Shifted gently right & slightly rear of Lucas (t=0.675) so fronds frame the right side
+  // without draping across Lucas's silhouette or triggering Bayer occluder mesh in Preset 5!
   addPlumeFernCluster({
     logId: 'upper',
-    t: 0.742,
-    theta: Math.PI * 0.5 + 0.06,
-    scale: 1.32,
-    outerCount: 7,
-    innerCount: 5,
+    t: 0.785,
+    theta: Math.PI * 0.5 + 0.14,
+    scale: 1.14,
+    outerCount: 6,
+    innerCount: 4,
     fiddleCount: 3,
-    biasYaw: 0.35
+    biasYaw: 0.52
   });
   // #2 Lower-left mossy saddle anchor (pulled slightly inward so its fountain sweeps into hero frame!)
   addPlumeFernCluster({
@@ -473,24 +475,24 @@ export function createLogFerns(textures, fallenTrees) {
     leanBias: 0.58
   });
 
-  // --- 3) CASCADING RIBBON / CLIFF FERNS (2 airy drapes clearly framing the sunlit canyon drop!) ---
-  // #1 Upper-right canyon arch overhang (anchored on outer rim theta=0.45 rad so fronds hang cleanly in sunlit air!)
+  // --- 3) CASCADING RIBBON / CLIFF FERNS (2 restrained asymmetric drapes leaving warm bark negative space) ---
+  // #1 Upper-right canyon arch overhang (2 airy asymmetric planes so strands cascade organically without walling off bark)
   addCascadingRibbonCluster({
     logId: 'upper',
-    t: 0.705,
-    theta: Math.PI * 0.5 - 1.05,
-    count: 4,
-    scale: 1.24,
-    spreadT: 0.048
+    t: 0.728,
+    theta: Math.PI * 0.5 - 1.15,
+    count: 2,
+    scale: 1.02,
+    spreadT: 0.036
   });
   // #2 Delicate shorter trailing fern tips at the sunlit front-lower rim of Tree B's central moss terrace
   addCascadingRibbonCluster({
     logId: 'upper',
     t: 0.535,
-    theta: Math.PI * 0.5 - 0.98,
-    count: 3,
-    scale: 0.95,
-    spreadT: 0.042
+    theta: Math.PI * 0.5 - 1.05,
+    count: 2,
+    scale: 0.85,
+    spreadT: 0.032
   });
 
   // =========================================================================

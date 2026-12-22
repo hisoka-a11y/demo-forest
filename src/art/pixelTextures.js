@@ -1,4 +1,4 @@
-import { createRng, fbm2D, ridged2D, noise2D } from '../utils/noise.js';
+import { createRng, range, fbm2D, ridged2D, noise2D } from '../utils/noise.js';
 import { makePixelCanvas, toPixelTexture, hexToRgb, createPaletteMapper } from './pixelCanvas.js';
 
 /**
@@ -134,9 +134,9 @@ function generateForestFloorTexture() {
   const img = ctx.createImageData(w, h);
   const data = img.data;
 
-  // Hue-shifted shadow-to-sunlit moss & deep woodland earth palettes
-  const mossPal = createPaletteMapper(['#142a22', '#214229', '#345e2f', '#528238', '#78ac43', '#a2cd54']);
-  const earthPal = createPaletteMapper(['#181416', '#281e1a', '#3d2c20', '#583f2b']);
+  // Restrained, cool-shifted quiet woodland floor palette ("visual silence sea" letting hero logs pop)
+  const mossPal = createPaletteMapper(['#0f211c', '#183024', '#24442b', '#365c32', '#4c733a', '#688c46']);
+  const earthPal = createPaletteMapper(['#111216', '#1b1a1c', '#292420', '#3b3026']);
 
   for (let y = 0; y < h; y++) {
     const qy = (y & ~1) + 0.5;
@@ -805,13 +805,15 @@ function generateNestFernTexture() {
 }
 
 /**
- * Cascading Ribbon / Cliff Fern (48x104 pixel art trailing delicate feathery hanging fronds)
+ * Cascading Ribbon / Cliff Fern (32x72 organic pixel-art clustered hanging trails)
+ * Uses asymmetric downward-drooping diamond/teardrop leaf clusters (Slynyrd directional clusters)
+ * with generous negative space so strands never read as noisy static or a uniform bead curtain!
  */
 function generateRibbonFernTexture() {
-  const w = 48;
-  const h = 104;
+  const w = 32;
+  const h = 72;
   const { canvas, ctx } = makePixelCanvas(w, h);
-  const rng = createRng(5921);
+  const rng = createRng(5927);
 
   const px = (x, y, c) => {
     const ix = Math.round(x);
@@ -821,42 +823,73 @@ function generateRibbonFernTexture() {
     ctx.fillRect(ix, iy, 1, 1);
   };
 
-  // 2 delicately paired slender hanging feathery fern trails anchored cleanly at top y=0
+  // Draw a downward-drooping asymmetric teardrop/rhombus pixel leaflet cluster
+  const drawDroopingLeaflet = (ox, oy, side, len, thick, shade) => {
+    const colDark = '#16301c';
+    const colMid = shade > 0.5 ? '#488230' : '#2a5726';
+    const colLit = shade > 0.72 ? '#aee054' : shade > 0.44 ? '#76b43c' : '#447b2f';
+    const colTip = shade > 0.65 ? '#ccf072' : '#8ec848';
+
+    for (let s = 0; s <= len; s++) {
+      const u = s / Math.max(1, len);
+      const lx = ox + side * s;
+      // Gentle gravity droop downward toward leaflet tip
+      const ly = oy + Math.floor(u * u * 2.6 + u * 0.9);
+      const halfH = Math.max(0, Math.round(Math.sin(Math.pow(u, 0.72) * Math.PI) * thick));
+      for (let dy = -halfH; dy <= halfH; dy++) {
+        let col = colMid;
+        if (dy === halfH && u > 0.25) col = colDark;
+        else if (dy === -halfH && u < 0.65) col = u < 0.35 ? colTip : colLit;
+        else if (dy < 0) col = colLit;
+        px(lx, ly + dy, col);
+      }
+    }
+  };
+
+  // 2 deliberately asymmetric trails (one long sweeping lead strand + one shorter companion sprig)
   const trails = [
-    { startX: 19, len: 96, amp: 4.2, freq: 0.065, phase: 0.3, scale: 1.0 },
-    { startX: 30, len: 74, amp: 3.4, freq: 0.078, phase: 2.1, scale: 0.82 }
+    { startX: 12, len: 64, amp: 3.1, freq: 0.088, phase: 0.4, scale: 1.0 },
+    { startX: 23, len: 39, amp: 2.2, freq: 0.115, phase: 2.6, scale: 0.78 }
   ];
 
   for (const tr of trails) {
+    // Organic curved woody-green stem (2px at base tapering to 1px near tip)
     for (let y = 0; y < tr.len; y++) {
       const t = y / tr.len;
       const cx = tr.startX + Math.sin(y * tr.freq + tr.phase) * tr.amp;
-      // Slender dark stem
-      px(cx, y, t < 0.4 ? '#224220' : '#4a8030');
-
-      // Delicate alternating small rounded-serrated droplets/pinnae every 3px
-      if (y >= 4 && y % 3 === 0) {
-        const env = Math.sin(Math.pow(t, 0.6) * Math.PI * 0.92 + 0.18);
-        const leafLen = Math.max(2, Math.round((3.5 + env * 7.5) * tr.scale));
-        for (const side of [-1, 1]) {
-          const yOff = side > 0 ? 1 : 0;
-          for (let s = 1; s <= leafLen; s++) {
-            const u = s / leafLen;
-            const lx = cx + side * s;
-            const ly = y + yOff + u * 2.4;
-            const shade = t * 0.48 + u * 0.38 + (rng() - 0.5) * 0.1;
-            let col;
-            if (shade > 0.78) col = '#c6ea64';
-            else if (shade > 0.58) col = '#8cc645';
-            else if (shade > 0.38) col = '#548e34';
-            else if (shade > 0.2) col = '#305e28';
-            else col = '#1b3a1d';
-            px(lx, ly, col);
-            if (u < 0.65) px(lx, ly + 1, shade > 0.5 ? '#589335' : '#244821');
-          }
-        }
-      }
+      px(cx, y, t < 0.4 ? '#19351e' : '#2e5c27');
+      if (t < 0.55) px(cx + 1, y, '#244923');
     }
+
+    // Irregular alternating drooping leaflets (organic rhythm, never mechanical rows!)
+    let y = 5;
+    let stepIdx = 0;
+    while (y < tr.len - 4) {
+      const t = y / tr.len;
+      const cx = tr.startX + Math.sin(y * tr.freq + tr.phase) * tr.amp;
+      const env = Math.sin(Math.pow(t, 0.55) * Math.PI * 0.88 + 0.22);
+      const side = stepIdx % 2 === 0 ? -1 : 1;
+      const len = Math.max(3, Math.round((2.6 + env * 3.4) * tr.scale + (rng() - 0.5) * 1.4));
+      const thick = (1.1 + env * 0.85) * tr.scale;
+      const shade = Math.min(1, Math.max(0, 0.28 + (1.0 - t * 0.38) * 0.46 + (side < 0 ? 0.1 : -0.04) + (rng() - 0.5) * 0.14));
+
+      drawDroopingLeaflet(cx + side * 0.5, y, side, len, thick, shade);
+
+      // Occasionally pair a smaller opposite leaflet slightly lower for botanical realism
+      if (rng() > 0.42 && y + 3 < tr.len - 4) {
+        const oppLen = Math.max(2, Math.round(len * range(rng, 0.6, 0.85)));
+        drawDroopingLeaflet(cx - side * 0.5, y + 2, -side, oppLen, thick * 0.82, shade * 0.9);
+      }
+
+      y += Math.round(range(rng, 5.2, 8.4));
+      stepIdx++;
+    }
+
+    // Tapered hanging tip cluster
+    const tipX = tr.startX + Math.sin(tr.len * tr.freq + tr.phase) * tr.amp;
+    drawDroopingLeaflet(tipX, tr.len - 2, 1, 2, 1.0, 0.58);
+    px(tipX, tr.len, '#4c8633');
+    px(tipX, tr.len + 1, '#264f25');
   }
 
   return toPixelTexture(canvas, { clamp: true });
