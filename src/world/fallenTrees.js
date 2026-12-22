@@ -570,7 +570,7 @@ export function createFallenTrees(textures) {
 
   const darkHollowMat = createPixelForestMaterial({
     map: textures.bark,
-    color: '#342218',
+    color: '#3c291e',
     vertexColors: true,
     side: THREE.DoubleSide,
     dappleStrength: 0.25,
@@ -653,25 +653,38 @@ export function createFallenTrees(textures) {
   });
   group.add(new THREE.Mesh(hollowGeo, darkHollowMat));
 
-  // Jagged wooden splinters projecting from Tree B's snapped upper-right end
+  // Chunky fractured wooden wedges projecting from Tree B's snapped upper-right end
+  // (6 varied thick wedges instead of 18 parallel spikes for crisp pixel-art silhouettes)
   const endCenter = upperCurve.getPointAt(0.985);
   const endTan = upperCurve.getTangentAt(0.985).normalize();
   const endSide = new THREE.Vector3().crossVectors(endTan, new THREE.Vector3(0, 1, 0)).normalize();
   const endUp = new THREE.Vector3().crossVectors(endSide, endTan).normalize();
 
-  for (let s = 0; s < 18; s++) {
-    const ang = (s / 18) * Math.PI * 2 + range(rng, -0.16, 0.16);
-    const len = range(rng, 1.25, 3.45) * (Math.sin(ang) > -0.2 ? 1.15 : 0.8);
-    const w = range(rng, 0.25, 0.56);
+  const wedgeSpecs = [
+    { ang: 0.32, len: 3.25, w: 0.78, flat: 0.56, splay: 0.22, inset: 0.52 },  // Hero upper-front jagged wedge
+    { ang: 1.48, len: 2.35, w: 0.68, flat: 0.52, splay: 0.34, inset: 0.62 },  // Crown torn slab lifting slightly
+    { ang: 2.52, len: 1.45, w: 0.72, flat: 0.62, splay: 0.18, inset: 0.48 },  // Stubby sheared back-top stub
+    { ang: 3.68, len: 2.65, w: 0.74, flat: 0.5,  splay: 0.28, inset: 0.58 },  // Rear-lower heavy splinter beam
+    { ang: 4.82, len: 1.05, w: 0.66, flat: 0.64, splay: 0.4,  inset: 0.42 },  // Short broken underside notch
+    { ang: 5.58, len: 1.92, w: 0.62, flat: 0.54, splay: 0.14, inset: 0.55 }   // Lower-front torn bark tooth
+  ];
+
+  wedgeSpecs.forEach((spec, s) => {
+    const ang = spec.ang + range(rng, -0.09, 0.09);
+    const len = spec.len * range(rng, 0.94, 1.06);
+    const w = spec.w * range(rng, 0.94, 1.06);
     const shardGeo = new THREE.ConeGeometry(w, len, 5, 2);
-    shardGeo.translate(0, len * 0.42, 0);
+    shardGeo.translate(0, len * 0.4, 0);
     const spos = shardGeo.attributes.position;
     const scols = [];
     for (let k = 0; k < spos.count; k++) {
       const sy = spos.getY(k);
-      spos.setX(k, spos.getX(k) * 0.55 + Math.sin(sy * 1.4 + s) * 0.09);
-      const shade = 0.55 + (sy / len) * 0.35;
-      scols.push(shade * 0.95, shade * 0.85, shade * 0.75);
+      const frac = Math.max(0, Math.min(1, sy / len));
+      // Broad chunky plank cross-section with a slight organic twist near the sheared tip
+      spos.setX(k, spos.getX(k) * spec.flat + Math.sin(frac * 2.4 + s * 1.7) * 0.08);
+      spos.setZ(k, spos.getZ(k) * (1.0 - frac * 0.18));
+      const shade = 0.56 + frac * 0.34;
+      scols.push(shade * 0.94, shade * 0.85, shade * 0.76);
     }
     shardGeo.setAttribute('color', new THREE.Float32BufferAttribute(scols, 3));
     shardGeo.computeVertexNormals();
@@ -681,17 +694,22 @@ export function createFallenTrees(textures) {
       .addScaledVector(endSide, Math.cos(ang))
       .addScaledVector(endUp, Math.sin(ang))
       .normalize();
+    const tangentAround = new THREE.Vector3().crossVectors(endTan, radial).normalize();
     shard.position
       .copy(endCenter)
-      .addScaledVector(radial, upperRadius(0.98) * range(rng, 0.74, 0.96))
-      .addScaledVector(endTan, -range(rng, 0.3, 0.85));
+      .addScaledVector(radial, upperRadius(0.98) * range(rng, 0.62, 0.8))
+      .addScaledVector(endTan, -spec.inset);
 
-    const dirOut = endTan.clone().addScaledVector(radial, range(rng, 0.04, 0.26)).normalize();
+    const dirOut = endTan
+      .clone()
+      .addScaledVector(radial, spec.splay)
+      .addScaledVector(tangentAround, range(rng, -0.12, 0.12))
+      .normalize();
     shard.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirOut);
     shard.castShadow = true;
     shard.receiveShadow = true;
     group.add(shard);
-  }
+  });
 
   // Upward-reaching snapped fork stub on Tree B
   const stubOrigin = upperCurve.getPointAt(0.77);

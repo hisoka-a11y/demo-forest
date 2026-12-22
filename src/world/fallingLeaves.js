@@ -62,8 +62,8 @@ export function createFallingLeaves(textures, fallenTrees) {
   const leafMat = createPixelForestMaterial({
     map: textures.fallenLeafAtlas,
     color: '#ffffff',
-    emissive: '#544116',
-    emissiveIntensity: 0.22,
+    emissive: '#483a18',
+    emissiveIntensity: 0.05,
     alphaTest: 0.4,
     side: THREE.DoubleSide,
     windStrength: 0.0,
@@ -483,8 +483,8 @@ export function createFallingLeaves(textures, fallenTrees) {
   update(0.016, 0, 1.0);
 
   function setNightFactor(nightFactor = 0.0) {
-    // Keep warm backlit glow by day; cool & quiet down at night so leaves blend naturally in moonlight
-    leafMat.emissiveIntensity = THREE.MathUtils.lerp(0.22, 0.03, THREE.MathUtils.clamp(nightFactor, 0, 1));
+    // Restrained daytime glow (relying on sunlit subsurface scatter) so shaded leaves never read like orange lanterns
+    leafMat.emissiveIntensity = THREE.MathUtils.lerp(0.05, 0.02, THREE.MathUtils.clamp(nightFactor, 0, 1));
   }
 
   return {

@@ -375,8 +375,9 @@ export function createPixelForestMaterial({
         float sunTop = saturate(dot(facingNormal, uSunDir) * 0.65 + 0.35) * topMask;
         vec3 warmRim = uRimColor * rim * sunTop * uRimStrength * uCelestialPresence;
 
-        // Subtle depth lift in deep shadows so dark bark never crushes to flat black
-        vec3 shadowTint = uShadowTint * diffuseColor.rgb;
+        // Subtle cool forest-floor bounce on undersides & deep shadows so dark bark pixels stay legible
+        float underMask = saturate(-facingNormal.y * 0.65 + 0.35) * (1.0 - saturate(dot(facingNormal, uSunDir)) * 0.75);
+        vec3 shadowTint = uShadowTint * (diffuseColor.rgb + vec3(0.16, 0.22, 0.20) * underMask * 0.65);
         vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + shadowTint + warmRim + totalEmissiveRadiance;`
       )
       .replace(

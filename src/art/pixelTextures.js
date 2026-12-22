@@ -151,8 +151,9 @@ function generateForestFloorTexture() {
 
       const patch = fbm2D(ax * 1.85 + 2.0, by * 1.85 + ay * 1.25 + 5.0, 3);
       const cluster = ridged2D(ax * 3.6 + 6.4, by * 3.6 + bx * 2.2 + 1.8, 2);
-      const bayer = (((x & 1) ^ (y & 1)) ? 0.024 : -0.024);
-      const t = patch * 0.68 + cluster * 0.32 + bayer;
+      // Organic cluster micro-variation (quantized to 2x2 texels, avoiding repeating 2x2 checkerboard tiles)
+      const tuft = fbm2D(ax * 6.8 + bx * 2.4 + 11.2, by * 6.8 + ay * 2.1 + 3.7, 2);
+      const t = patch * 0.6 + cluster * 0.28 + tuft * 0.12;
       const rgb = patch > 0.35 ? mossPal(t) : earthPal(t * 1.12);
 
       const i = (y * w + x) * 4;

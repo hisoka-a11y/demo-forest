@@ -124,7 +124,7 @@ function buildUmbrellaMushroomGeo(stemH = 0.34, capR = 0.115) {
   for (let i = 0; i <= stemSegs; i++) {
     const t = i / stemSegs;
     stemCurve.getPointAt(t, p);
-    const r = THREE.MathUtils.lerp(0.024, 0.013, t);
+    const r = THREE.MathUtils.lerp(0.036, 0.024, t);
     const N = frames.normals[i];
     const B = frames.binormals[i];
     for (let j = 0; j <= stemRadSegs; j++) {
@@ -306,7 +306,7 @@ function buildAerialRootGeo(length = 2.4, topRadius = 0.028, seed = 1.0) {
   for (let i = 0; i <= segs; i++) {
     const t = i / segs;
     curve.getPointAt(t, P);
-    const r = THREE.MathUtils.lerp(topRadius, topRadius * 0.32, Math.pow(t, 0.85));
+    const r = THREE.MathUtils.lerp(topRadius, topRadius * 0.56, Math.pow(t, 0.85));
     const N = frames.normals[i];
     const B = frames.binormals[i];
     for (let j = 0; j <= radialSegs; j++) {
@@ -529,7 +529,7 @@ export function createLogFungiAndVines(textures, fallenTrees) {
       horizOut.normalize();
       const yaw = Math.atan2(horizOut.x, horizOut.z) + range(rng, -0.55, 0.55);
 
-      const sc = baseScale * range(rng, 0.58, 1.24);
+      const sc = baseScale * range(rng, 0.78, 1.24);
       dummy.position.copy(pos);
       dummy.rotation.set(range(rng, -0.12, 0.14), yaw, range(rng, -0.18, 0.18), 'YXZ');
       dummy.scale.set(sc, sc * range(rng, 0.85, 1.28), sc);
@@ -547,7 +547,7 @@ export function createLogFungiAndVines(textures, fallenTrees) {
   // Surprise #3: tiny hidden twilight cluster nestled beneath Upper Log's right arch below Cluster #2!
   addMiniUmbrellaCluster({ logId: 'upper', tCenter: 0.805, thetaCenter: -0.42, count: 5, baseScale: 0.9 });
 
-  const umbrellaGeo = buildUmbrellaMushroomGeo(0.38, 0.13);
+  const umbrellaGeo = buildUmbrellaMushroomGeo(0.42, 0.165);
   const umbrellaInst = new THREE.InstancedMesh(umbrellaGeo, umbrellaMat, umbrellaEntries.length);
   umbrellaInst.castShadow = true;
   umbrellaEntries.forEach((e, i) => {
@@ -750,22 +750,22 @@ export function createLogFungiAndVines(textures, fallenTrees) {
   // =========================================================================
   const rootAnchors = [
     // Hanging gracefully beneath Upper Log's high right canyon arch into sunlit air
-    // Radii >= 0.036 ensure continuous crisp pixel-art strands without sub-pixel dashed breaks
-    { pos: getPoint('upper', 0.655, -Math.PI * 0.45).barkPos, len: 2.85, rad: 0.044 },
-    { pos: getPoint('upper', 0.685, -Math.PI * 0.52).barkPos, len: 2.15, rad: 0.038 },
-    { pos: getPoint('upper', 0.735, -Math.PI * 0.42).barkPos, len: 3.35, rad: 0.046 },
-    { pos: getPoint('upper', 0.765, -Math.PI * 0.58).barkPos, len: 2.4, rad: 0.038 },
-    { pos: getPoint('upper', 0.805, -Math.PI * 0.46).barkPos, len: 3.1, rad: 0.042 },
-    { pos: getPoint('upper', 0.84, -Math.PI * 0.54).barkPos, len: 2.25, rad: 0.038 },
-    { pos: getPoint('upper', 0.885, -Math.PI * 0.48).barkPos, len: 2.65, rad: 0.04 },
+    // Radii >= 0.048 ensure continuous crisp pixel-art strands without sub-pixel dashed breaks
+    { pos: getPoint('upper', 0.655, -Math.PI * 0.45).barkPos, len: 2.85, rad: 0.056 },
+    { pos: getPoint('upper', 0.685, -Math.PI * 0.52).barkPos, len: 2.15, rad: 0.05 },
+    { pos: getPoint('upper', 0.735, -Math.PI * 0.42).barkPos, len: 3.35, rad: 0.058 },
+    { pos: getPoint('upper', 0.765, -Math.PI * 0.58).barkPos, len: 2.4, rad: 0.05 },
+    { pos: getPoint('upper', 0.805, -Math.PI * 0.46).barkPos, len: 3.1, rad: 0.054 },
+    { pos: getPoint('upper', 0.84, -Math.PI * 0.54).barkPos, len: 2.25, rad: 0.05 },
+    { pos: getPoint('upper', 0.885, -Math.PI * 0.48).barkPos, len: 2.65, rad: 0.052 },
     // Delicate fine threads dripping from the lowest curves of the hanging right lianas!
-    { pos: mainRightLiana.getPointAt(0.42), len: 1.65, rad: 0.036 },
-    { pos: mainRightLiana.getPointAt(0.56), len: 2.1, rad: 0.038 },
-    { pos: mainRightLiana.getPointAt(0.67), len: 1.45, rad: 0.036 },
-    { pos: innerRightLiana.getPointAt(0.5), len: 1.85, rad: 0.036 },
+    { pos: mainRightLiana.getPointAt(0.42), len: 1.65, rad: 0.048 },
+    { pos: mainRightLiana.getPointAt(0.56), len: 2.1, rad: 0.05 },
+    { pos: mainRightLiana.getPointAt(0.67), len: 1.45, rad: 0.048 },
+    { pos: innerRightLiana.getPointAt(0.5), len: 1.85, rad: 0.048 },
     // 2 sparse backlit threads dipping beneath Upper Log's sunlit belly to catch golden Tyndall rim light
-    { pos: getPoint('upper', 0.46, -Math.PI * 0.55).barkPos, len: 1.95, rad: 0.038 },
-    { pos: getPoint('upper', 0.515, -Math.PI * 0.48).barkPos, len: 1.55, rad: 0.036 }
+    { pos: getPoint('upper', 0.46, -Math.PI * 0.55).barkPos, len: 1.95, rad: 0.05 },
+    { pos: getPoint('upper', 0.515, -Math.PI * 0.48).barkPos, len: 1.55, rad: 0.048 }
   ];
 
   rootAnchors.forEach((a, idx) => {

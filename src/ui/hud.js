@@ -1,4 +1,5 @@
 import { QUALITY_TIERS } from '../state/settings.js';
+import { renderSpeciesIcons } from './speciesIcons.js';
 
 const QUALITY_HINTS = {
   ultra: '极致 · 美术基线',
@@ -230,6 +231,9 @@ export function bindForestHud({
   settings.subscribe('timeSpeed', syncTimeSpeed);
   settings.subscribe('bgmPercent', syncBgm);
   settings.subscribe('ambiencePercent', syncAmbience);
+
+  // Draw crisp procedural 16x16 pixel-art Field Guide species icons
+  renderSpeciesIcons();
 
   // Hydrate initial slider labels from settings store
   syncQuality(settings.get('qualityTier'));

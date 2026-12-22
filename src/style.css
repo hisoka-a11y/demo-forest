@@ -275,7 +275,11 @@ body.hud-hidden .hud-restore-btn:focus-visible {
   left: calc(18px + env(safe-area-inset-left, 0px));
   pointer-events: none;
   z-index: 10;
-  text-shadow: 0 2px 0 rgba(7, 16, 13, 0.88), 0 3px 10px rgba(6, 16, 13, 0.65);
+  text-shadow:
+    1px 1px 0 rgba(5, 11, 8, 0.96),
+    2px 2px 0 rgba(5, 11, 8, 0.88),
+    -1px 0 0 rgba(5, 11, 8, 0.65),
+    0 -1px 0 rgba(5, 11, 8, 0.65);
 }
 
 .hud-title-row {
@@ -304,7 +308,12 @@ body.hud-hidden .hud-restore-btn:focus-visible {
   padding-left: 16px;
   font-size: 11px;
   letter-spacing: 0.04em;
-  color: rgba(216, 236, 200, 0.78);
+  color: rgba(234, 248, 220, 0.92);
+  text-shadow:
+    1px 1px 0 rgba(4, 10, 8, 0.98),
+    2px 2px 0 rgba(4, 10, 8, 0.86),
+    -1px 0 0 rgba(4, 10, 8, 0.72),
+    0 -1px 0 rgba(4, 10, 8, 0.72);
 }
 
 /* =========================================================================
@@ -872,24 +881,23 @@ input[type="range"]:focus-visible {
   background: rgba(34, 62, 42, 0.62);
 }
 
-.species-swatch {
-  width: 12px;
-  height: 12px;
+.species-icon {
+  display: block;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  box-shadow: 0 0 0 1px var(--px-outline);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: rgba(8, 19, 15, 0.86);
+  border: 1px solid rgba(140, 192, 108, 0.36);
+  box-shadow:
+    inset 0 0 0 1px rgba(4, 10, 8, 0.7),
+    1px 1px 0 var(--px-outline);
 }
 
-.swatch-dew {
-  background: #cfe9df;
-}
-
-.swatch-beetle {
-  background: #efb549;
-}
-
-.swatch-moth {
-  background: #6ef2dc;
+.journal-item.is-done .species-icon {
+  border-color: rgba(218, 246, 140, 0.68);
+  background: rgba(24, 46, 32, 0.88);
 }
 
 .journal-info {
@@ -926,8 +934,9 @@ input[type="range"]:focus-visible {
 .journal-hint {
   margin-top: 2px;
   font-size: 10px;
-  line-height: 1.35;
-  color: var(--px-text-muted);
+  line-height: 1.38;
+  color: rgba(220, 238, 208, 0.88);
+  text-shadow: 1px 1px 0 rgba(4, 10, 8, 0.92);
 }
 
 .journal-count {

@@ -631,18 +631,19 @@ export function createForestCanopyAndFlora(textures) {
     4
   );
 
-  // Upper-right foreground overhanging canopy branch (gently kisses outer top-right frame in soft bokeh!)
+  // Upper-right foreground overhanging canopy branch (shifted outside default overview frustum
+  // so it no longer blurs into a dark blot behind the top-right toolbar while still framing orbits)
   addFramingBough(
     [
-      new THREE.Vector3(15.2, 15.2, 16.2),
-      new THREE.Vector3(11.4, 14.0, 17.4),
-      new THREE.Vector3(8.2, 13.2, 18.0),
-      new THREE.Vector3(6.2, 13.1, 17.6)
+      new THREE.Vector3(18.0, 17.8, 14.4),
+      new THREE.Vector3(14.8, 16.7, 15.2),
+      new THREE.Vector3(12.1, 16.0, 15.6),
+      new THREE.Vector3(10.3, 15.9, 15.3)
     ],
-    0.4,
-    0.1,
-    7,
-    4
+    0.34,
+    0.09,
+    5,
+    2
   );
 
   // Low outer-left mossy foreground bough (frames bottom-left edge softly when orbiting)
