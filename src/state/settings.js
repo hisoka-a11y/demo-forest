@@ -1,8 +1,37 @@
 /**
- * Single source of truth for runtime optics, wind, time-flow, audio, and entity UI settings.
+ * Render quality presets.
+ * Default stays locked to 'ultra' to strictly preserve the GEMINI.md Art Baseline.
+ */
+export const QUALITY_TIERS = Object.freeze({
+  ultra: Object.freeze({
+    label: '极致',
+    maxDpr: 2,
+    dofScale: 0.5,
+    overlayScale: 0.85,
+    shadowMapSize: 2048
+  }),
+  balanced: Object.freeze({
+    label: '均衡',
+    maxDpr: 1.5,
+    dofScale: 0.38,
+    overlayScale: 0.65,
+    shadowMapSize: 1024
+  }),
+  smooth: Object.freeze({
+    label: '流畅',
+    maxDpr: 1.0,
+    dofScale: 0.3,
+    overlayScale: 0.5,
+    shadowMapSize: 1024
+  })
+});
+
+/**
+ * Single source of truth for runtime optics, wind, time-flow, audio, quality, and entity UI settings.
  * Systems subscribe to individual keys rather than UI controls mutating Three.js uniforms directly.
  */
 export const DEFAULT_SETTINGS = Object.freeze({
+  qualityTier: 'ultra',
   pixelScale: 3,
   dofPercent: 105,
   beamsPercent: 115,

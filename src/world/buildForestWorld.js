@@ -25,7 +25,9 @@ export function buildForestWorld(levelConfig) {
   const sunDir = forestUniforms.uSunDir.value;
 
   const sunLight = new THREE.DirectionalLight(lighting.sunColor, lighting.sunIntensity);
-  sunLight.position.copy(sunDir).multiplyScalar(lighting.sunDistance);
+  const shadowAnchor = new THREE.Vector3(0, 3.0, 0.5);
+  sunLight.target.position.copy(shadowAnchor);
+  sunLight.position.copy(shadowAnchor).addScaledVector(sunDir, lighting.sunDistance);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(lighting.shadow.mapSize, lighting.shadow.mapSize);
   sunLight.shadow.camera.near = lighting.shadow.near;
@@ -37,6 +39,7 @@ export function buildForestWorld(levelConfig) {
   sunLight.shadow.bias = lighting.shadow.bias;
   sunLight.shadow.normalBias = lighting.shadow.normalBias;
   worldScene.add(sunLight);
+  worldScene.add(sunLight.target);
 
   const hemiLight = new THREE.HemisphereLight(
     lighting.hemi.skyColor,
@@ -121,7 +124,8 @@ export function buildForestWorld(levelConfig) {
       heroBounceUpper,
       heroBounceLower,
       hollowBounce,
-      sunDistance: lighting.sunDistance
+      sunDistance: lighting.sunDistance,
+      shadowAnchor
     },
     skyDome,
     terrain,

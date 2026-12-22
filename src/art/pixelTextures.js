@@ -2,7 +2,9 @@ import { createRng, fbm2D, ridged2D, noise2D } from '../utils/noise.js';
 import { makePixelCanvas, toPixelTexture, hexToRgb, createPaletteMapper } from './pixelCanvas.js';
 
 /**
- * Tileable ancient furrowed bark texture (rich warm umber/sienna + deep crevices + mossy seams)
+ * Tileable ancient furrowed bark texture (warm burnt-umber/sienna plates + cool deep crevices + mossy seams).
+ * Uses deliberate 2-4px pixel-art clusters and subtle cool shadow hue-shifting instead of chaotic 1px noise,
+ * with unified ~48-56 px/m texel density matching hero foliage and Lucas.
  */
 function generateBarkTexture() {
   const w = 128;
@@ -11,49 +13,52 @@ function generateBarkTexture() {
   const img = ctx.createImageData(w, h);
   const data = img.data;
 
+  // 6-step hue-shifted palette: cool espresso-plum crevices -> rich warm burnt-umber -> sunlit amber plates
   const barkPalette = createPaletteMapper([
-    '#22130c',
-    '#361e12',
-    '#4f2d1b',
-    '#6d3f24',
-    '#8b532f',
-    '#ab6d3e',
-    '#ca8950',
-    '#e0a86b'
+    '#1d1314',
+    '#341e19',
+    '#522f1e',
+    '#794628',
+    '#a6673b',
+    '#d49358'
   ]);
-  const mossPalette = createPaletteMapper(['#264523', '#3b672c', '#588c36']);
+  const mossPalette = createPaletteMapper(['#1b3826', '#336231', '#5a8f3a']);
 
-  // Tileable periodic domain via sin/cos coordinates
+  // Quantize domain lightly to 2px plate-cluster rhythm along bark grain so ridges read as crisp pixel chunks
   for (let y = 0; y < h; y++) {
-    const v = y / h;
+    const qy = (y & ~1) + 0.5;
+    const v = qy / h;
     for (let x = 0; x < w; x++) {
-      const u = x / w;
+      const qx = (x & ~1) + 0.5;
+      const u = qx / w;
       const ax = Math.cos(u * Math.PI * 2);
       const ay = Math.sin(u * Math.PI * 2);
       const bx = Math.cos(v * Math.PI * 2);
       const by = Math.sin(v * Math.PI * 2);
 
-      // Elongated bark ridges along u (length of trunk) with gnarled knots
-      const warp = fbm2D(ax * 1.6 + 3.1, ay * 1.6 + bx * 0.9, 3) * 0.35;
-      const ridge = ridged2D(
-        bx * 3.4 + warp * 2.2 + 5.0,
-        by * 3.4 + ax * 1.15 + ay * 1.15 + 2.3,
+      // Broad elongated bark plates running along trunk axis u with gnarled bends
+      const warp = fbm2D(ax * 1.45 + 3.1, ay * 1.45 + bx * 0.85, 3) * 0.34;
+      const plate = ridged2D(
+        bx * 3.1 + warp * 2.1 + 5.0,
+        by * 3.1 + ax * 1.05 + ay * 1.05 + 2.3,
         3
       );
-      const fine = noise2D(x * 0.45, y * 0.16);
-      const fissure = ridged2D(bx * 6.0 + 11.2, by * 6.0 + ax * 1.8, 2);
+      // Clean vertical plate cracks + subtle horizontal bark-scale breaks (zero chaotic 1px static)
+      const fissure = ridged2D(bx * 5.2 + 11.2, by * 5.2 + ax * 1.5, 2);
+      const crossBreak = noise2D(ax * 4.2 + bx * 1.5 + 8.1, ay * 4.2 + by * 1.5 + 2.7);
+      const plateBevel = ((y & 1) === 0 ? 0.032 : -0.024) * (plate > 0.42 ? 1.0 : 0.35);
 
-      // Subtle bark plates + deep dark cracks
-      let val = ridge * 0.62 + fine * 0.22 - Math.pow(1.0 - fissure, 3.0) * 0.48;
-      // Add subtle pixel dither
-      const bayer = ((x & 1) * 2 + (y & 1)) * 0.03 - 0.045;
+      // Chunky sunlit bark plates separated by deep crisp fissures
+      let val = plate * 0.68 + crossBreak * 0.16 - Math.pow(1.0 - fissure, 2.8) * 0.52 + plateBevel;
+      // Gentle ordered 2x2 pixel-art cluster transition
+      const bayer = (((x & 1) ^ (y & 1)) ? 0.022 : -0.022);
       val = Math.max(0, Math.min(0.99, val + bayer));
 
-      // Occasional tiny moss flecks inside bark crevices
-      const mossMask = fbm2D(bx * 2.1 + 17.0, ax * 2.1 + by * 1.4 + 8.0, 3);
+      // Cohesive mossy pockets tucked strictly inside deep shaded crevices
+      const mossMask = fbm2D(bx * 1.9 + 17.0, ax * 1.9 + by * 1.3 + 8.0, 3);
       let rgb;
-      if (mossMask > 0.67 && val < 0.45) {
-        rgb = mossPalette((mossMask - 0.67) * 3.2);
+      if (mossMask > 0.68 && val < 0.40) {
+        rgb = mossPalette((mossMask - 0.68) * 3.1);
       } else {
         rgb = barkPalette(val);
       }
@@ -66,11 +71,12 @@ function generateBarkTexture() {
     }
   }
   ctx.putImageData(img, 0, 0);
-  return toPixelTexture(canvas, { repeatX: 5.5, repeatY: 3.0 });
+  // Balanced repeat matches fallen-log UV ratio (3.8 * 3.0 / 26m ≈ 56 px/m, 2.6 / 7.2m ≈ 46 px/m)
+  return toPixelTexture(canvas, { repeatX: 3.0, repeatY: 2.6, mipmap: true });
 }
 
 /**
- * Rich layered pixel-art moss carpet texture
+ * Rich layered pixel-art boulder moss texture (clean pillowed pixel clusters + cool shadow shift)
  */
 function generateMossTexture() {
   const w = 64;
@@ -79,29 +85,32 @@ function generateMossTexture() {
   const img = ctx.createImageData(w, h);
   const data = img.data;
 
+  // 6-step hue-shifted palette: cool deep pine-teal crevices -> lush woodland green -> sunlit chartreuse tips
   const palette = createPaletteMapper([
-    '#1b361f',
-    '#2a5027',
-    '#3d6e2e',
-    '#578d35',
-    '#77ad3e',
-    '#9ac94b',
-    '#bddf62'
+    '#163024',
+    '#234a2d',
+    '#376a31',
+    '#568d38',
+    '#80b543',
+    '#b5dc5b'
   ]);
 
   for (let y = 0; y < h; y++) {
-    const v = y / h;
+    const qy = (y & ~1) + 0.5;
+    const v = qy / h;
     for (let x = 0; x < w; x++) {
-      const u = x / w;
+      const qx = (x & ~1) + 0.5;
+      const u = qx / w;
       const ax = Math.cos(u * Math.PI * 2);
       const ay = Math.sin(u * Math.PI * 2);
       const bx = Math.cos(v * Math.PI * 2);
       const by = Math.sin(v * Math.PI * 2);
 
-      const clumps = fbm2D(ax * 2.5 + bx * 1.2 + 4.0, ay * 2.5 + by * 1.2 + 9.0, 4);
-      const grain = noise2D(x * 0.65 + 1.3, y * 0.65 + 7.7);
-      const bayer = ((x & 1) * 2 + (y & 1)) * 0.035 - 0.05;
-      const val = clumps * 0.72 + grain * 0.28 + bayer;
+      const clumps = fbm2D(ax * 2.2 + bx * 1.1 + 4.0, ay * 2.2 + by * 1.1 + 9.0, 3);
+      const tuftRidge = ridged2D(ax * 3.8 + 1.4, by * 3.8 + ay * 2.6 + 6.2, 2);
+      // Top-left bevel highlight on each 2px moss cluster for painterly pixel-art pillow volume
+      const topLight = ((y & 1) === 0 ? 0.038 : -0.032) + ((x & 1) === 0 ? 0.018 : -0.014);
+      const val = clumps * 0.66 + tuftRidge * 0.34 + topLight;
       const rgb = palette(val);
 
       const i = (y * w + x) * 4;
@@ -112,11 +121,11 @@ function generateMossTexture() {
     }
   }
   ctx.putImageData(img, 0, 0);
-  return toPixelTexture(canvas, { repeatX: 3, repeatY: 2 });
+  return toPixelTexture(canvas, { repeatX: 5.0, repeatY: 3.5, mipmap: true });
 }
 
 /**
- * Forest floor mossy earth & leaf litter texture
+ * Forest floor mossy earth & leaf litter texture (crisp painterly clusters + cool deep humus shadows)
  */
 function generateForestFloorTexture() {
   const w = 128;
@@ -125,23 +134,26 @@ function generateForestFloorTexture() {
   const img = ctx.createImageData(w, h);
   const data = img.data;
 
-  const mossPal = createPaletteMapper(['#182d1d', '#244225', '#365d2d', '#507d36', '#6fa03e', '#92be4c']);
-  const earthPal = createPaletteMapper(['#1a1511', '#281f17', '#392b1e', '#4f3a27']);
+  // Hue-shifted shadow-to-sunlit moss & deep woodland earth palettes
+  const mossPal = createPaletteMapper(['#142a22', '#214229', '#345e2f', '#528238', '#78ac43', '#a2cd54']);
+  const earthPal = createPaletteMapper(['#181416', '#281e1a', '#3d2c20', '#583f2b']);
 
   for (let y = 0; y < h; y++) {
-    const v = y / h;
+    const qy = (y & ~1) + 0.5;
+    const v = qy / h;
     for (let x = 0; x < w; x++) {
-      const u = x / w;
+      const qx = (x & ~1) + 0.5;
+      const u = qx / w;
       const ax = Math.cos(u * Math.PI * 2);
       const ay = Math.sin(u * Math.PI * 2);
       const bx = Math.cos(v * Math.PI * 2);
       const by = Math.sin(v * Math.PI * 2);
 
-      const patch = fbm2D(ax * 1.9 + 2.0, by * 1.9 + ay * 1.3 + 5.0, 4);
-      const micro = noise2D(x * 0.5, y * 0.5);
-      const bayer = ((x & 1) * 2 + (y & 1)) * 0.03 - 0.04;
-      const t = patch * 0.72 + micro * 0.28 + bayer;
-      const rgb = patch > 0.34 ? mossPal(t) : earthPal(t * 1.15);
+      const patch = fbm2D(ax * 1.85 + 2.0, by * 1.85 + ay * 1.25 + 5.0, 3);
+      const cluster = ridged2D(ax * 3.6 + 6.4, by * 3.6 + bx * 2.2 + 1.8, 2);
+      const bayer = (((x & 1) ^ (y & 1)) ? 0.024 : -0.024);
+      const t = patch * 0.68 + cluster * 0.32 + bayer;
+      const rgb = patch > 0.35 ? mossPal(t) : earthPal(t * 1.12);
 
       const i = (y * w + x) * 4;
       data[i] = rgb[0];
@@ -151,7 +163,8 @@ function generateForestFloorTexture() {
     }
   }
   ctx.putImageData(img, 0, 0);
-  return toPixelTexture(canvas, { repeatX: 12, repeatY: 12 });
+  // 28 repeats across 128m clearing -> 28 px/m crisp floor detail with mipmap anti-shimmer
+  return toPixelTexture(canvas, { repeatX: 28, repeatY: 28, mipmap: true });
 }
 
 /**
@@ -394,7 +407,8 @@ function generateShelfFungusTexture() {
 }
 
 /**
- * High-craft tileable velvety pixel-art moss carpet texture (soft low-profile velvet moss)
+ * High-craft tileable velvety pixel-art moss carpet texture (pillowed pixel clusters, zero 1px static).
+ * Preserves sunlit yellow-green moss highlights while hue-shifting deep crevices toward cool pine-emerald.
  */
 function generateMossCarpetTexture() {
   const w = 128;
@@ -404,44 +418,69 @@ function generateMossCarpetTexture() {
   const data = img.data;
   const rng = createRng(3319);
 
+  // 6-step hue-shifted moss ramp: cool deep pine-teal crevices -> lush woodland emerald -> sunlit yellow-green caps
   const palette = createPaletteMapper([
-    '#18331e',
-    '#234925',
-    '#30612a',
-    '#41792f',
-    '#579336',
-    '#70ae3e',
-    '#8fc649',
-    '#b1db59'
+    '#142e23',
+    '#1f472b',
+    '#32662f',
+    '#4e8a36',
+    '#78b341',
+    '#aed859'
   ]);
-  const sageAccent = hexToRgb('#7fa96f');
+  const sageCluster = hexToRgb('#7fa96e');
 
+  // 1. Base periodic macro moss cushion bed (quantized to 2px rhythm for cohesive pixel-art clusters)
+  const toneField = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
-    const v = y / h;
+    const qy = (y & ~1) + 0.5;
+    const v = qy / h;
     for (let x = 0; x < w; x++) {
-      const u = x / w;
+      const qx = (x & ~1) + 0.5;
+      const u = qx / w;
       const ax = Math.cos(u * Math.PI * 2);
       const ay = Math.sin(u * Math.PI * 2);
       const bx = Math.cos(v * Math.PI * 2);
       const by = Math.sin(v * Math.PI * 2);
 
-      // Soft organic mossy velvet swells + fine gentle felt-like stipple (no harsh noisy spikes)
-      const swell = fbm2D(ax * 2.2 + bx * 1.1 + 3.0, ay * 2.2 + by * 1.1 + 7.5, 4);
-      const microPatch = fbm2D(ax * 5.2 + 1.4, by * 5.2 + ay * 3.8 + 2.8, 3);
-      const velvetGrain = noise2D(x * 0.9 + 4.2, y * 0.9 + 9.1);
-      const bayer = ((x & 1) * 2 + (y & 1)) * 0.026 - 0.039;
+      const swell = fbm2D(ax * 2.0 + bx * 1.0 + 3.0, ay * 2.0 + by * 1.0 + 7.5, 3);
+      const clump = ridged2D(ax * 4.0 + 1.4, by * 4.0 + ay * 3.0 + 2.8, 2);
+      const bayer = (((x & 1) ^ (y & 1)) ? 0.018 : -0.018);
+      toneField[y * w + x] = swell * 0.56 + clump * 0.34 + bayer;
+    }
+  }
 
-      let val = swell * 0.54 + microPatch * 0.28 + velvetGrain * 0.18 + bayer;
-      const pin = rng();
-      if (pin > 0.94 && swell > 0.52) val += 0.09;
-      else if (pin < 0.07) val -= 0.1;
-
-      let rgb = palette(val);
-      if (pin > 0.992 && swell > 0.55) {
-        rgb = sageAccent;
+  // 2. Stamp tile-wrapped rounded velvet moss cushion clusters (3-5px domes with sunlit top-left crowns)
+  const cushions = 165;
+  for (let c = 0; c < cushions; c++) {
+    const cx = Math.floor(rng() * w);
+    const cy = Math.floor(rng() * h);
+    const rad = 2.4 + rng() * 2.6;
+    const boost = 0.06 + rng() * 0.14;
+    const ir = Math.ceil(rad);
+    for (let dy = -ir; dy <= ir; dy++) {
+      for (let dx = -ir; dx <= ir; dx++) {
+        const d = Math.hypot(dx, dy) / rad;
+        if (d > 1.0) continue;
+        const px = (cx + dx + w) % w;
+        const py = (cy + dy + h) % h;
+        // Directional top-left sunlit crown & bottom-right micro-shadow crevice
+        const crown = (1.0 - d * d) * boost + (-dy * 0.045 - dx * 0.025) * (1.0 - d * 0.5);
+        toneField[py * w + px] += crown;
       }
+    }
+  }
 
-      const i = (y * w + x) * 4;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      const val = toneField[idx];
+      let rgb = palette(val);
+      // Rare 2x2 soft sage-lichen accent cluster (never isolated single-pixel static)
+      if ((x & 1) === 0 && (y & 1) === 0 && val > 0.88) {
+        const lichenHash = noise2D(x * 0.31 + 19.2, y * 0.31 + 7.4);
+        if (lichenHash > 0.84) rgb = sageCluster;
+      }
+      const i = idx * 4;
       data[i] = rgb[0];
       data[i + 1] = rgb[1];
       data[i + 2] = rgb[2];
@@ -449,7 +488,8 @@ function generateMossCarpetTexture() {
     }
   }
   ctx.putImageData(img, 0, 0);
-  return toPixelTexture(canvas, { repeatX: 5.5, repeatY: 3.2 });
+  // Balanced repeat matches fallen-log moss UV scale (4.5 * 2.6 / 26m ≈ 57 px/m, 2.4 * 1.4 / 7.2m ≈ 60 px/m)
+  return toPixelTexture(canvas, { repeatX: 2.6, repeatY: 1.4, mipmap: true });
 }
 
 /**
@@ -967,7 +1007,7 @@ function generateLianaBarkTexture() {
     }
   }
   ctx.putImageData(img, 0, 0);
-  return toPixelTexture(canvas, { repeatX: 6, repeatY: 1 });
+  return toPixelTexture(canvas, { repeatX: 6, repeatY: 1, mipmap: true });
 }
 
 /**
