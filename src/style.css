@@ -125,6 +125,7 @@ body {
 .hud-header,
 .hud-toolbar,
 .hud-camera-bar,
+.hud-journal-wrap,
 .optics-panel {
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
@@ -141,9 +142,15 @@ body.hud-hidden .hud-toolbar {
   pointer-events: none;
 }
 
-body.hud-hidden .hud-camera-bar {
+body.hud-hidden .hud-camera-bar,
+body.hud-hidden .hud-journal-wrap {
   opacity: 0;
   transform: translateY(10px);
+  pointer-events: none;
+}
+
+body.hud-hidden .eco-toast {
+  opacity: 0;
   pointer-events: none;
 }
 
@@ -462,12 +469,12 @@ body.hud-hidden .hud-restore-btn:focus-visible {
   top: calc(54px + env(safe-area-inset-top, 0px));
   right: calc(18px + env(safe-area-inset-right, 0px));
   width: 274px;
-  max-height: calc(100vh - 70px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100vh - 114px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: var(--px-border) rgba(8, 18, 15, 0.9);
+  scrollbar-color: var(--px-border) rgba(8, 18, 15, 0.94);
   padding: 10px 12px;
-  background: var(--px-bg-deep);
+  background: rgba(10, 22, 18, 0.97);
   border: 2px solid var(--px-border);
   box-shadow: inset 0 2px 0 rgba(196, 238, 138, 0.14), var(--px-shadow);
   z-index: 15;
@@ -733,6 +740,216 @@ input[type="range"]:focus-visible {
 }
 
 /* =========================================================================
+   7.5. BOTTOM-RIGHT MICRO-ECOLOGY FIELD GUIDE & DISCOVERY TOAST
+   ========================================================================= */
+.eco-toast {
+  position: fixed;
+  top: calc(60px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translate(-50%, -8px);
+  z-index: 25;
+  pointer-events: none;
+  opacity: 0;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #f4ffe4;
+  background: rgba(10, 22, 18, 0.95);
+  border: 2px solid var(--px-border-bright);
+  box-shadow: inset 0 1px 0 rgba(232, 255, 178, 0.28), var(--px-shadow);
+  white-space: nowrap;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.eco-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.eco-toast.is-celebrate {
+  border-color: var(--px-amber);
+  color: #fff6d4;
+}
+
+.hud-journal-wrap {
+  position: fixed;
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.journal-badge {
+  appearance: none;
+  gap: 7px;
+  padding: 6px 11px;
+  color: var(--px-text);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.journal-badge:hover,
+.journal-badge.active {
+  border-color: var(--px-border-bright);
+  color: #f8ffe8;
+}
+
+.journal-badge.is-complete {
+  border-color: var(--px-amber);
+  color: #fff4d2;
+}
+
+.journal-gem {
+  width: 7px;
+  height: 7px;
+  background: #88f0dc;
+  border: 1px solid #e4fff8;
+  box-shadow: 0 0 0 1px var(--px-outline);
+}
+
+.journal-badge.is-complete .journal-gem {
+  background: var(--px-amber);
+  border-color: #fff6d0;
+}
+
+.journal-total {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--px-accent);
+  padding: 1px 5px;
+  background: rgba(164, 220, 104, 0.14);
+  border: 1px solid rgba(164, 218, 118, 0.32);
+}
+
+.journal-badge.is-complete .journal-total {
+  color: #ffe69e;
+  background: rgba(240, 190, 103, 0.2);
+  border-color: rgba(245, 206, 126, 0.52);
+}
+
+.journal-panel {
+  width: 288px;
+  padding: 10px 12px;
+  background: var(--px-bg-deep);
+  border: 2px solid var(--px-border);
+  box-shadow: inset 0 2px 0 rgba(196, 238, 138, 0.14), var(--px-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.journal-panel.hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px);
+}
+
+.journal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.journal-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  background: rgba(18, 36, 30, 0.72);
+  border: 1px solid rgba(124, 170, 98, 0.24);
+}
+
+.journal-item.is-done {
+  border-color: rgba(190, 234, 120, 0.56);
+  background: rgba(34, 62, 42, 0.62);
+}
+
+.species-swatch {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 0 0 1px var(--px-outline);
+}
+
+.swatch-dew {
+  background: #84f2e2;
+}
+
+.swatch-beetle {
+  background: #efb549;
+}
+
+.swatch-moth {
+  background: #5ae8ca;
+}
+
+.journal-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.journal-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.journal-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #f0fae0;
+}
+
+.journal-tag {
+  font-size: 9.5px;
+  padding: 0 4px;
+  color: #d6f2a2;
+  background: rgba(146, 206, 92, 0.16);
+  border: 1px solid rgba(154, 212, 108, 0.34);
+}
+
+.journal-tag.tag-night {
+  color: #bceeff;
+  background: rgba(84, 184, 224, 0.16);
+  border-color: rgba(114, 208, 240, 0.36);
+}
+
+.journal-hint {
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--px-text-muted);
+}
+
+.journal-count {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--px-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-item.is-done .journal-count {
+  color: #ffe89c;
+}
+
+.journal-footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+/* =========================================================================
    8. RESPONSIVE MOBILE / NARROW VIEWPORT LAYOUT
    ========================================================================= */
 @media (max-width: 960px) {
@@ -764,6 +981,10 @@ input[type="range"]:focus-visible {
     max-width: calc(100vw - 20px);
     overflow-x: auto;
     scrollbar-width: none;
+  }
+  .hud-journal-wrap {
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    bottom: calc(52px + env(safe-area-inset-bottom, 0px));
   }
   .hud-camera-bar::-webkit-scrollbar {
     display: none;

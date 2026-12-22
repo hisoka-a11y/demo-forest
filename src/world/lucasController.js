@@ -427,6 +427,8 @@ export function createLucasController(
   let isWalkingByInput = false;
   let walkElapsed = 0;
   let manualActionLock = false;
+  let celebrationTimer = 0;
+  let pendingCelebration = false;
   let chargeState = null;
   let jumpState = null;
   let onActionSync = null;
@@ -1016,8 +1018,14 @@ export function createLucasController(
         if (hasMoveKey) {
           isWalkingByInput = true;
           walkElapsed = 0;
+          pendingCelebration = false;
           spider.setAction('walk');
           notifyAction('walk');
+        } else if (pendingCelebration) {
+          pendingCelebration = false;
+          celebrationTimer = 1.15;
+          spider.setAction('wave');
+          notifyAction('wave');
         } else {
           spider.setAction('idle');
           notifyAction('idle');
@@ -1064,6 +1072,8 @@ export function createLucasController(
 
     // 3. General BVH 3D Surface Crawling via WASD
     if (hasMoveKey && camera) {
+      celebrationTimer = 0;
+      pendingCelebration = false;
       if (!isWalkingByInput) {
         isWalkingByInput = true;
         manualActionLock = false;
@@ -1108,6 +1118,14 @@ export function createLucasController(
       if (isWalkingByInput) {
         isWalkingByInput = false;
         if (!manualActionLock && spider.getAction() === 'walk') {
+          spider.setAction('idle');
+          notifyAction('idle');
+        }
+      }
+
+      if (celebrationTimer > 0) {
+        celebrationTimer = Math.max(0, celebrationTimer - dt);
+        if (celebrationTimer <= 0 && !manualActionLock && spider.getAction() === 'wave') {
           spider.setAction('idle');
           notifyAction('idle');
         }
@@ -1159,6 +1177,26 @@ export function createLucasController(
     reset,
     getLookTarget,
     getCloseupCameraPose,
+    getPosition(out = new THREE.Vector3()) {
+      return out.copy(currentPos);
+    },
+    isAirborne() {
+      if (!jumpState) return false;
+      const p = jumpState.animElapsed / 2.3;
+      return p >= 0.25 && p <= 0.72;
+    },
+    playCelebrationWave() {
+      if (jumpState) {
+        pendingCelebration = true;
+        return;
+      }
+      if (!isWalkingByInput && !chargeState) {
+        celebrationTimer = 1.15;
+        manualActionLock = false;
+        spider.setAction('wave');
+        notifyAction('wave');
+      }
+    },
     update,
     getState: () => ({
       surface: SURFACE_KIND_NAMES[currentSurfaceKind] || 'log',

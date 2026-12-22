@@ -9,6 +9,7 @@ import { createForestCanopyAndFlora, createForestSkyDome } from './forestCanopy.
 import { createFallingLeaves } from './fallingLeaves.js';
 import { createForestSurfaceCollider } from './surfaceCollider.js';
 import { createLucasController } from './lucasController.js';
+import { createMicroEcology } from './microEcology.js';
 
 /**
  * Assembles the 3D pixel-art primordial forest world scene, lighting rig,
@@ -115,6 +116,10 @@ export function buildForestWorld(levelConfig) {
   });
   worldScene.add(lucasCtrl.group);
 
+  // Day/Night Micro-Ecology interactive specimens (morning dew, alert amber beetles, nocturnal lunar moths)
+  const microEcology = createMicroEcology({ surfaceCollider, fallenTrees });
+  worldScene.add(microEcology.group);
+
   return {
     worldScene,
     textures,
@@ -135,6 +140,7 @@ export function buildForestWorld(levelConfig) {
     canopyAndFlora,
     fallingLeaves,
     surfaceCollider,
-    lucasCtrl
+    lucasCtrl,
+    microEcology
   };
 }

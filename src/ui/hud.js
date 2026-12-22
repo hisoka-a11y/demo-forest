@@ -18,7 +18,8 @@ export function bindForestHud({
   onToggleSound,
   onReset,
   onLucasVariant,
-  onLucasAction
+  onLucasAction,
+  onEcologyReset
 }) {
   const presetBtns = document.querySelectorAll('.camera-presets .px-btn');
   const lucasFocusBtn = document.querySelector('.lucas-focus-btn');
@@ -58,7 +59,22 @@ export function bindForestHud({
   const lucasVariantBtns = document.querySelectorAll('#lucas-variants .chip-btn');
   const lucasActionBtns = document.querySelectorAll('#lucas-actions .chip-btn');
 
+  const btnJournal = document.getElementById('btn-journal');
+  const journalPanel = document.getElementById('journal-panel');
+  const btnCloseJournal = document.getElementById('btn-close-journal');
+  const btnEcoNight = document.getElementById('btn-eco-night');
+  const btnEcoReset = document.getElementById('btn-eco-reset');
+  const valEcoTotal = document.getElementById('val-eco-total');
+  const valEcoDew = document.getElementById('val-eco-dew');
+  const valEcoBeetle = document.getElementById('val-eco-beetle');
+  const valEcoMoth = document.getElementById('val-eco-moth');
+  const rowEcoDew = document.getElementById('journal-row-dew');
+  const rowEcoBeetle = document.getElementById('journal-row-beetle');
+  const rowEcoMoth = document.getElementById('journal-row-moth');
+  const ecoToast = document.getElementById('eco-toast');
+
   let hasDiscoveredLucas = false;
+  let toastTimer = null;
 
   function toggleOptics(forceState) {
     const shouldOpen = forceState !== undefined ? forceState : opticsPanel.classList.contains('hidden');
@@ -112,12 +128,51 @@ export function bindForestHud({
     });
   }
 
+  function toggleJournal(forceState) {
+    if (!journalPanel || !btnJournal) return;
+    const shouldOpen = forceState !== undefined ? forceState : journalPanel.classList.contains('hidden');
+    journalPanel.classList.toggle('hidden', !shouldOpen);
+    btnJournal.classList.toggle('active', shouldOpen);
+    btnJournal.setAttribute('aria-expanded', String(shouldOpen));
+    if (shouldOpen) toggleOptics(false);
+  }
+
+  function updateEcologyProgress(progress) {
+    if (!progress) return;
+    const { counts, totals, collectedTotal, grandTotal, allComplete } = progress;
+    if (valEcoTotal) valEcoTotal.textContent = allComplete ? `${collectedTotal}/${grandTotal} ★` : `${collectedTotal}/${grandTotal}`;
+    if (btnJournal) btnJournal.classList.toggle('is-complete', allComplete);
+
+    if (valEcoDew) valEcoDew.textContent = `${counts.dew}/${totals.dew}`;
+    if (valEcoBeetle) valEcoBeetle.textContent = `${counts.beetle}/${totals.beetle}`;
+    if (valEcoMoth) valEcoMoth.textContent = `${counts.moth}/${totals.moth}`;
+
+    rowEcoDew?.classList.toggle('is-done', counts.dew >= totals.dew);
+    rowEcoBeetle?.classList.toggle('is-done', counts.beetle >= totals.beetle);
+    rowEcoMoth?.classList.toggle('is-done', counts.moth >= totals.moth);
+  }
+
+  function showEcologyToast(text, { celebrate = false, duration = 2400 } = {}) {
+    if (!ecoToast) return;
+    if (toastTimer !== null) clearTimeout(toastTimer);
+    ecoToast.textContent = text;
+    ecoToast.classList.toggle('is-celebrate', celebrate);
+    ecoToast.classList.add('is-visible');
+    toastTimer = setTimeout(() => {
+      toastTimer = null;
+      ecoToast.classList.remove('is-visible');
+    }, duration);
+  }
+
   function toggleHudHidden(force) {
     const nextHidden = force === undefined ? !document.body.classList.contains('hud-hidden') : Boolean(force);
     document.body.classList.toggle('hud-hidden', nextHidden);
     btnPhoto?.classList.toggle('active', nextHidden);
     btnPhoto?.setAttribute('aria-pressed', String(nextHidden));
-    if (nextHidden) toggleOptics(false);
+    if (nextHidden) {
+      toggleOptics(false);
+      toggleJournal(false);
+    }
   }
 
   // --- Sync DOM controls whenever settings store changes ---
@@ -227,16 +282,43 @@ export function bindForestHud({
     btnReset.blur();
   });
 
-  // Light-dismiss drawer on Escape or pointer down outside drawer/trigger
+  // Light-dismiss drawers on Escape or pointer down outside drawer/trigger
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Escape' && !opticsPanel.classList.contains('hidden')) {
-      toggleOptics(false);
+    if (e.code === 'Escape') {
+      if (!opticsPanel.classList.contains('hidden')) toggleOptics(false);
+      if (journalPanel && !journalPanel.classList.contains('hidden')) toggleJournal(false);
     }
   });
   document.addEventListener('pointerdown', (e) => {
-    if (opticsPanel.classList.contains('hidden')) return;
-    if (opticsPanel.contains(e.target) || btnOptics.contains(e.target)) return;
-    toggleOptics(false);
+    if (!opticsPanel.classList.contains('hidden') && !opticsPanel.contains(e.target) && !btnOptics.contains(e.target)) {
+      toggleOptics(false);
+    }
+    if (
+      journalPanel &&
+      !journalPanel.classList.contains('hidden') &&
+      !journalPanel.contains(e.target) &&
+      !btnJournal.contains(e.target)
+    ) {
+      toggleJournal(false);
+    }
+  });
+
+  btnJournal?.addEventListener('click', () => {
+    toggleJournal();
+    btnJournal.blur();
+  });
+  btnCloseJournal?.addEventListener('click', () => {
+    toggleJournal(false);
+    btnCloseJournal.blur();
+  });
+  btnEcoNight?.addEventListener('click', () => {
+    onSelectTimePreset('night');
+    toggleJournal(false);
+    btnEcoNight.blur();
+  });
+  btnEcoReset?.addEventListener('click', () => {
+    if (onEcologyReset) onEcologyReset();
+    btnEcoReset.blur();
   });
 
   qualityBtns.forEach((btn) => {
@@ -271,6 +353,9 @@ export function bindForestHud({
 
   return {
     toggleOptics,
+    toggleJournal,
+    updateEcologyProgress,
+    showEcologyToast,
     markLucasDiscovered,
     setActivePreset,
     setActiveTime,

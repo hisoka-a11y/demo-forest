@@ -56,7 +56,7 @@ function bootstrapForest() {
   // 2. WORLD, ATMOSPHERE OVERLAY, AUDIO & PIXEL-DOF PIPELINE
   // =========================================================================
   const world = buildForestWorld(LEVEL_CONFIG);
-  const { worldScene, lights, skyDome, logFungiAndVines, fallingLeaves, surfaceCollider, lucasCtrl } = world;
+  const { worldScene, lights, skyDome, logFungiAndVines, fallingLeaves, surfaceCollider, lucasCtrl, microEcology } = world;
   const spiderLucas = lucasCtrl.spider;
 
   const overlayScene = new THREE.Scene();
@@ -175,6 +175,30 @@ function bootstrapForest() {
     cameraRig.selectPreset('overview');
   }
 
+  function resetEcology() {
+    microEcology.reset();
+    hud?.updateEcologyProgress(microEcology.getProgress());
+    hud?.showEcologyToast('林间微生态已刷新，重新开始寻觅', { duration: 1800 });
+  }
+
+  microEcology.setOnCapture((evt) => {
+    hud?.updateEcologyProgress(evt.progress);
+    lucasCtrl.playCelebrationWave();
+    forestAudio.playCollectChime(evt.species, evt.progress.allComplete);
+
+    if (evt.progress.allComplete) {
+      hud?.showEcologyToast('★ 林间微生态图鉴已集齐！（10/10）', { celebrate: true, duration: 3600 });
+    } else if (evt.isStealthPounce) {
+      hud?.showEcologyToast(`精准潜扑！捕获${evt.speciesMeta.name} · ${evt.speciesCount}/${evt.speciesTotal}`);
+    } else if (evt.isAerialIntercept) {
+      hud?.showEcologyToast(`凌空捕光！捕获${evt.speciesMeta.name} · ${evt.speciesCount}/${evt.speciesTotal}`);
+    } else if (evt.species === 'dew') {
+      hud?.showEcologyToast(`拾得${evt.speciesMeta.name} · ${evt.speciesCount}/${evt.speciesTotal}`);
+    } else {
+      hud?.showEcologyToast(`捕获${evt.speciesMeta.name} · ${evt.speciesCount}/${evt.speciesTotal}`);
+    }
+  });
+
   hud = bindForestHud({
     settings,
     onSelectPreset: (key) => cameraRig.selectPreset(key),
@@ -182,9 +206,11 @@ function bootstrapForest() {
     onToggleSound: toggleSound,
     onReset: resetSceneAndParams,
     onLucasVariant: applyLucasVariant,
-    onLucasAction: applyLucasAction
+    onLucasAction: applyLucasAction,
+    onEcologyReset: resetEcology
   });
   hud.setClockText(timeDirector.getClockText());
+  hud.updateEcologyProgress(microEcology.getProgress());
 
   // Subscribe subsystems cleanly to settings state changes
   settings.subscribe('qualityTier', (tierKey) => {
@@ -269,6 +295,11 @@ function bootstrapForest() {
       setSpeed: (speed) => settings.set('timeSpeed', Number(speed)),
       setHour: (hour24) => timeDirector.setHour(hour24, clock.elapsedTime)
     };
+    window.forestEco = {
+      getProgress: () => microEcology.getProgress(),
+      getSpecimens: () => microEcology.getDebugSpecimens(),
+      reset: resetEcology
+    };
   }
 
   // =========================================================================
@@ -333,6 +364,10 @@ function bootstrapForest() {
     lucasCtrl.update(dt, elapsed, {
       keysDown: input.lucasKeysDown,
       camera,
+      nightFactor: timeState.sporeNightFactor
+    });
+    microEcology.update(dt, elapsed, {
+      lucasCtrl,
       nightFactor: timeState.sporeNightFactor
     });
 

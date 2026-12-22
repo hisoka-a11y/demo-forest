@@ -47,6 +47,9 @@
       </div>
     </div>
 
+    <!-- Top-center non-blocking micro-ecology discovery toast -->
+    <div class="eco-toast" id="eco-toast" role="status" aria-live="polite"></div>
+
     <!-- Bottom-left: compact camera preset strip (leaves bottom-center landing arc unobstructed) -->
     <nav class="hud-camera-bar px-bar camera-presets" aria-label="机位预设">
       <button class="px-btn active" data-preset="overview"><kbd>1</kbd>俯视</button>
@@ -57,6 +60,65 @@
         <span class="lucas-dot" aria-hidden="true"></span><kbd>5</kbd>卢卡斯
       </button>
     </nav>
+
+    <!-- Bottom-right: compact HD-2D pixel Field Guide badge & popover -->
+    <div class="hud-journal-wrap">
+      <aside class="journal-panel hidden" id="journal-panel" role="region" aria-label="林间微生态图鉴">
+        <div class="panel-head">
+          <span>林间微生态图鉴</span>
+          <button class="close-btn" id="btn-close-journal" aria-label="关闭图鉴">×</button>
+        </div>
+
+        <div class="journal-list">
+          <div class="journal-item" id="journal-row-dew">
+            <span class="species-swatch swatch-dew" aria-hidden="true"></span>
+            <div class="journal-info">
+              <div class="journal-name-row">
+                <span class="journal-name">晨露玉珠</span>
+                <span class="journal-tag">全天</span>
+              </div>
+              <div class="journal-hint">沿古木与苔石漫步或轻跳拾取</div>
+            </div>
+            <span class="journal-count" id="val-eco-dew">0/4</span>
+          </div>
+
+          <div class="journal-item" id="journal-row-beetle">
+            <span class="species-swatch swatch-beetle" aria-hidden="true"></span>
+            <div class="journal-info">
+              <div class="journal-name-row">
+                <span class="journal-name">琥珀小甲虫</span>
+                <span class="journal-tag">日间</span>
+              </div>
+              <div class="journal-hint">直走靠近易惊动，长按空格蓄力潜扑最佳</div>
+            </div>
+            <span class="journal-count" id="val-eco-beetle">0/3</span>
+          </div>
+
+          <div class="journal-item" id="journal-row-moth">
+            <span class="species-swatch swatch-moth" aria-hidden="true"></span>
+            <div class="journal-info">
+              <div class="journal-name-row">
+                <span class="journal-name">幽光萤蛾</span>
+                <span class="journal-tag tag-night">夜晚/午夜</span>
+              </div>
+              <div class="journal-hint">黄昏后现身于荧光菌上方，蓄力凌空拦截</div>
+            </div>
+            <span class="journal-count" id="val-eco-moth">0/3</span>
+          </div>
+        </div>
+
+        <div class="journal-footer">
+          <button class="chip-btn journal-action-btn" id="btn-eco-night">切换夜晚寻蛾</button>
+          <button class="chip-btn journal-action-btn" id="btn-eco-reset">重新寻觅</button>
+        </div>
+      </aside>
+
+      <button class="px-bar journal-badge" id="btn-journal" aria-expanded="false" aria-controls="journal-panel" title="查看林间微生态图鉴">
+        <span class="journal-gem" aria-hidden="true"></span>
+        <span>林间图鉴</span>
+        <span class="journal-total" id="val-eco-total">0/10</span>
+      </button>
+    </div>
 
     <!-- Subtle clean-mode exit pill (visible only when HUD is hidden via H or 净屏) -->
     <button class="hud-restore-btn" id="btn-restore-hud" title="恢复界面显示 (H)">[H] 显示界面</button>
