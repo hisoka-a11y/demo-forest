@@ -452,7 +452,10 @@ export function createLucasController(
   const _landForward = new THREE.Vector3();
   const _landRight = new THREE.Vector3();
 
-  function syncShadowAndReadabilityLight(nightFactor, isAirborne = false) {
+  function syncShadowAndReadabilityLight(nightFactor, isAirborne = false, camera = null) {
+    const camDist = camera ? camera.position.distanceTo(currentPos) : 0;
+    const farFactor = camera ? smoothStep01((camDist - 15.0) / 11.0) : 0;
+
     if (isAirborne) {
       // Cast directly down onto whatever surface (log, boulder, valley floor) lies beneath flying Lucas!
       _shadowOrigin.copy(currentPos).addScaledVector(WORLD_UP, 0.15);
@@ -465,7 +468,7 @@ export function createLucasController(
         contactShadowMesh.quaternion.copy(_shadowQuat);
         const sc = THREE.MathUtils.lerp(1.0, 0.42, hNorm);
         contactShadowMesh.scale.set(sc, 1, sc);
-        const baseOp = THREE.MathUtils.lerp(0.56, 0.36, nightFactor);
+        const baseOp = THREE.MathUtils.lerp(0.56, 0.36, nightFactor) + farFactor * 0.12;
         contactShadowMat.opacity = baseOp * THREE.MathUtils.lerp(1.0, 0.22, hNorm);
       } else {
         contactShadowMesh.visible = false;
@@ -474,15 +477,22 @@ export function createLucasController(
       contactShadowMesh.visible = true;
       contactShadowMesh.position.copy(currentPos).addScaledVector(currentUp, 0.018);
       contactShadowMesh.quaternion.copy(currentQuat);
-      contactShadowMesh.scale.set(1, 1, 1);
-      contactShadowMat.opacity = THREE.MathUtils.lerp(0.56, 0.36, nightFactor);
+      contactShadowMesh.scale.set(1 + farFactor * 0.16, 1, 1 + farFactor * 0.16);
+      contactShadowMat.opacity = THREE.MathUtils.lerp(0.56, 0.36, nightFactor) + farFactor * 0.14;
     }
 
     nightReadabilityLight.position
       .copy(currentPos)
       .addScaledVector(currentUp, 0.5 * scale)
       .addScaledVector(currentForward, 0.55 * scale);
-    nightReadabilityLight.intensity = nightFactor * 0.42;
+    // Keep close-up lighting 100% pure; add a delicate warm sunbeam catch only in distant overview shots
+    const farDayBoost = farFactor * (1.0 - nightFactor) * 0.36;
+    nightReadabilityLight.color.setRGB(
+      THREE.MathUtils.lerp(1.0, 0.78, nightFactor),
+      THREE.MathUtils.lerp(0.92, 0.9, nightFactor),
+      THREE.MathUtils.lerp(0.72, 0.98, nightFactor)
+    );
+    nightReadabilityLight.intensity = nightFactor * 0.42 + farDayBoost;
   }
 
   function applyInstantHomePose() {
@@ -942,7 +952,7 @@ export function createLucasController(
         currentPos.copy(jumpState.startPos);
         currentQuat.copy(jumpState.startQuat);
         worldSilkMesh.visible = false;
-        syncShadowAndReadabilityLight(nightFactor, false);
+        syncShadowAndReadabilityLight(nightFactor, false, camera);
       } else if (p < 0.64) {
         const air = (p - 0.28) / 0.36;
         const easeAir = smoothStep01(air);
@@ -952,7 +962,7 @@ export function createLucasController(
         currentUp.copy(WORLD_UP).applyQuaternion(currentQuat).normalize();
         currentForward.set(0, 0, 1).applyQuaternion(currentQuat).normalize();
 
-        syncShadowAndReadabilityLight(nightFactor, true);
+        syncShadowAndReadabilityLight(nightFactor, true, camera);
 
         if (jumpState.isMajorLeap || air > 0.08) {
           _silkFrom.copy(jumpState.silkAnchor);
@@ -994,7 +1004,7 @@ export function createLucasController(
           spawnLandingDust(currentPos, currentUp, _landForward, _landRight, currentSurfaceKind, nightFactor);
         }
 
-        syncShadowAndReadabilityLight(nightFactor, false);
+        syncShadowAndReadabilityLight(nightFactor, false, camera);
 
         if (worldSilkMesh.visible) {
           worldSilkMat.opacity = Math.max(0, 0.48 * (1.0 - landT));
@@ -1044,7 +1054,7 @@ export function createLucasController(
 
         const previewPlan = sweepBallisticJump(chargeState.power, _previewPoints, false, _previewPose);
         updatePreviewArc(previewPlan, elapsed, nightFactor);
-        syncShadowAndReadabilityLight(nightFactor, false);
+        syncShadowAndReadabilityLight(nightFactor, false, camera);
         spider.group.position.copy(currentPos);
         spider.group.quaternion.copy(currentQuat);
         spider.update(dt, elapsed, { nightFactor });
@@ -1128,7 +1138,7 @@ export function createLucasController(
       currentForward.set(0, 0, 1).applyQuaternion(currentQuat).normalize();
     }
 
-    syncShadowAndReadabilityLight(nightFactor, false);
+    syncShadowAndReadabilityLight(nightFactor, false, camera);
     spider.group.position.copy(currentPos);
     spider.group.quaternion.copy(currentQuat);
     spider.update(dt, elapsed, { nightFactor, continuousWalk: isWalkingByInput });

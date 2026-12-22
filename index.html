@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>林境 · 3D 像素原始森林</title>
   </head>
   <body>
@@ -16,41 +16,71 @@
       </div>
     </div>
 
-    <div class="hud-header">
-      <div class="hud-title">林境 · 倒伏古木</div>
-      <div class="hud-subtitle">WASD 移动卢卡斯 · 短按/蓄力空格扑跳 · 方向键/右键平移 · 1-5 机位 · H 隐藏界面</div>
+    <!-- Top-left: compact pixel woodblock title & key hints -->
+    <header class="hud-header">
+      <div class="hud-title-row">
+        <span class="hud-emblem" aria-hidden="true"></span>
+        <div class="hud-title">林境 · 倒伏古木</div>
+      </div>
+      <div class="hud-subtitle">WASD 爬行 · 空格短跳/蓄力扑跳 · 1-5 机位 · H 净屏</div>
+    </header>
+
+    <!-- Top-right: compact time-of-day & system pixel toolbar (frees bottom-center jump view) -->
+    <div class="hud-toolbar" role="toolbar" aria-label="时段与系统控制">
+      <div class="time-presets px-bar" role="group" aria-label="时间时段">
+        <button class="px-btn time-btn" data-time="dawn" title="清晨 (06:15)">清晨</button>
+        <button class="px-btn time-btn active" data-time="noon" title="正午 (12:30)">正午</button>
+        <button class="px-btn time-btn" data-time="dusk" title="黄昏 (17:45)">黄昏</button>
+        <button class="px-btn time-btn" data-time="night" title="夜晚 (20:30)">夜晚</button>
+        <button class="px-btn time-btn" data-time="midnight" title="午夜 (00:30)">午夜</button>
+      </div>
+
+      <div class="tool-actions px-bar" role="group" aria-label="画面与音效工具">
+        <button class="px-btn sound-btn" id="btn-sound" aria-pressed="false" title="开启 / 关闭森林配乐与自然环境声 (M)">
+          <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>林音</span>
+        </button>
+        <span class="px-sep" aria-hidden="true"></span>
+        <button class="px-btn" id="btn-optics" aria-expanded="false" aria-controls="optics-panel" title="画面、画质与角色调校">调校</button>
+        <button class="px-btn" id="btn-photo" aria-pressed="false" title="净屏 / 拍照模式 (H)">净屏</button>
+        <button class="px-btn icon-btn" id="btn-reset" title="重置视角与参数 (R)">重置</button>
+      </div>
     </div>
 
-    <div class="hud-dock">
-      <div class="camera-presets" role="group" aria-label="机位预设">
-        <button class="pill-btn active" data-preset="overview">1 经典俯视</button>
-        <button class="pill-btn" data-preset="macro">2 古树微距</button>
-        <button class="pill-btn" data-preset="elevation">3 落差侧观</button>
-        <button class="pill-btn" data-preset="aerial">4 林海鸟瞰</button>
-        <button class="pill-btn" data-preset="lucas">5 卢卡斯</button>
-      </div>
-      <div class="dock-divider"></div>
-      <div class="time-presets" role="group" aria-label="时间时段">
-        <button class="pill-btn time-btn" data-time="dawn">清晨</button>
-        <button class="pill-btn time-btn active" data-time="noon">正午</button>
-        <button class="pill-btn time-btn" data-time="dusk">黄昏</button>
-        <button class="pill-btn time-btn" data-time="night">夜晚</button>
-        <button class="pill-btn time-btn" data-time="midnight">午夜</button>
-      </div>
-      <div class="dock-divider"></div>
-      <button class="pill-btn" id="btn-optics" aria-expanded="false">光学参数</button>
-      <button class="pill-btn sound-btn" id="btn-sound" aria-pressed="false" title="开启 / 关闭森林配乐与自然环境声 (M)">
-        <span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>林音</span>
+    <!-- Bottom-left: compact camera preset strip (leaves bottom-center landing arc unobstructed) -->
+    <nav class="hud-camera-bar px-bar camera-presets" aria-label="机位预设">
+      <button class="px-btn active" data-preset="overview"><kbd>1</kbd>俯视</button>
+      <button class="px-btn" data-preset="macro"><kbd>2</kbd>微距</button>
+      <button class="px-btn" data-preset="elevation"><kbd>3</kbd>侧观</button>
+      <button class="px-btn" data-preset="aerial"><kbd>4</kbd>鸟瞰</button>
+      <button class="px-btn lucas-focus-btn is-attention" data-preset="lucas" title="聚焦并跟随跳蛛卢卡斯 (5 或直接按 WASD)">
+        <span class="lucas-dot" aria-hidden="true"></span><kbd>5</kbd>卢卡斯
       </button>
-      <button class="pill-btn icon-btn" id="btn-reset" title="重置视角与参数 (R)">重置</button>
-    </div>
+    </nav>
 
-    <aside class="optics-panel hidden" id="optics-panel">
+    <!-- Subtle clean-mode exit pill (visible only when HUD is hidden via H or 净屏) -->
+    <button class="hud-restore-btn" id="btn-restore-hud" title="恢复界面显示 (H)">[H] 显示界面</button>
+
+    <!-- Right-anchored collapsible pixel-art settings & character drawer -->
+    <aside class="optics-panel hidden" id="optics-panel" role="region" aria-label="画面与角色调校">
       <div class="panel-head">
-        <span>画面与声景参数</span>
+        <span>林境调校面板</span>
         <button class="close-btn" id="btn-close-optics" aria-label="关闭">×</button>
       </div>
+
+      <div class="entity-section">
+        <div class="entity-head">
+          <span>渲染画质</span>
+          <span class="entity-hint" id="val-quality">极致 · 基线</span>
+        </div>
+        <div class="chip-grid chip-grid-3" id="quality-tiers" role="group" aria-label="渲染画质">
+          <button class="chip-btn active" data-quality="ultra">极致</button>
+          <button class="chip-btn" data-quality="balanced">均衡</button>
+          <button class="chip-btn" data-quality="smooth">流畅</button>
+        </div>
+      </div>
+
+      <div class="panel-divider"></div>
 
       <label class="slider-row">
         <div class="slider-label">

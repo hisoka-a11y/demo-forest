@@ -47,9 +47,9 @@ export const LEVEL_CONFIG = {
         focusRange: 8.6
       },
       aerial: {
-        pos: new THREE.Vector3(-3.2, 22.4, 24.4),
-        target: new THREE.Vector3(0.1, 2.35, 0.4),
-        focusRange: 10.0
+        pos: new THREE.Vector3(-5.2, 25.8, 26.2),
+        target: new THREE.Vector3(0.1, 2.2, 0.3),
+        focusRange: 11.4
       }
     }
   },

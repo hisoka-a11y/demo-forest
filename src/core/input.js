@@ -28,6 +28,7 @@ export function createInputController({
   onJumpChargeStart,
   onJumpChargeRelease,
   onJumpChargeCancel,
+  onLucasMoveStart,
   onPanStart,
   onInteractHit
 }) {
@@ -55,7 +56,10 @@ export function createInputController({
 
     if (code === 'Space') {
       e.preventDefault();
-      if (!e.repeat && onJumpChargeStart) onJumpChargeStart();
+      if (!e.repeat) {
+        if (onLucasMoveStart) onLucasMoveStart();
+        if (onJumpChargeStart) onJumpChargeStart();
+      }
       return;
     }
 
@@ -71,7 +75,9 @@ export function createInputController({
     } else if (code === 'KeyH') {
       if (onToggleHud) onToggleHud();
     } else if (MOVE_CODES.has(code)) {
+      const wasEmpty = lucasKeysDown.size === 0;
       lucasKeysDown.add(code);
+      if (wasEmpty && !e.repeat && onLucasMoveStart) onLucasMoveStart();
     } else if (PAN_CODES.has(code)) {
       panKeysDown.add(code);
       if (onPanStart) onPanStart();

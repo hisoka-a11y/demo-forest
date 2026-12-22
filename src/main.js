@@ -225,6 +225,13 @@ function bootstrapForest() {
   settings.subscribe('bgmPercent', (v) => forestAudio.setBgmVolume(v / 100));
   settings.subscribe('ambiencePercent', (v) => forestAudio.setAmbienceVolume(v / 100));
 
+  function ensureLucasFollowOnMove() {
+    hud?.markLucasDiscovered();
+    if (!cameraRig.isFollowing() && cameraRig.getDistanceToTarget() > 14.5) {
+      cameraRig.selectPreset('lucas');
+    }
+  }
+
   const input = createInputController({
     canvas,
     camera,
@@ -234,6 +241,7 @@ function bootstrapForest() {
     onReset: resetSceneAndParams,
     onToggleSound: toggleSound,
     onToggleHud: () => hud.toggleHudHidden(),
+    onLucasMoveStart: ensureLucasFollowOnMove,
     onJumpChargeStart: () => lucasCtrl.beginJumpCharge(),
     onJumpChargeRelease: () => lucasCtrl.releaseJumpCharge(),
     onJumpChargeCancel: () => lucasCtrl.cancelJumpCharge(),
