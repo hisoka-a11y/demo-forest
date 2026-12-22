@@ -116,9 +116,11 @@ function bootstrapForest() {
     canvas,
     cameraConfig: LEVEL_CONFIG.camera,
     getFollowTarget: (out) => lucasCtrl.getLookTarget(out),
-    getDynamicPreset: (key) => (key === 'lucas' ? lucasCtrl.getCloseupCameraPose() : null),
-    surfaceCollider,
-    getGroundHeight: getForestGroundHeight,
+    getDynamicPreset: (key) => {
+      if (key === 'lucas') return lucasCtrl.getGameplayFollowPose(LEVEL_CONFIG.camera.followGameplay);
+      if (key === 'portrait') return lucasCtrl.getCloseupCameraPose();
+      return null;
+    },
     onPresetChange: (key) => hud?.setActivePreset(key)
   });
 
@@ -251,11 +253,9 @@ function bootstrapForest() {
   settings.subscribe('bgmPercent', (v) => forestAudio.setBgmVolume(v / 100));
   settings.subscribe('ambiencePercent', (v) => forestAudio.setAmbienceVolume(v / 100));
 
-  function ensureLucasFollowOnMove() {
+  function onLucasMoveStart() {
+    // Keep camera 100% free — never hijack scenic/manual framing when moving Lucas
     hud?.markLucasDiscovered();
-    if (!cameraRig.isFollowing() && cameraRig.getDistanceToTarget() > 14.5) {
-      cameraRig.selectPreset('lucas');
-    }
   }
 
   const input = createInputController({
@@ -267,7 +267,7 @@ function bootstrapForest() {
     onReset: resetSceneAndParams,
     onToggleSound: toggleSound,
     onToggleHud: () => hud.toggleHudHidden(),
-    onLucasMoveStart: ensureLucasFollowOnMove,
+    onLucasMoveStart,
     onJumpChargeStart: () => lucasCtrl.beginJumpCharge(),
     onJumpChargeRelease: () => lucasCtrl.releaseJumpCharge(),
     onJumpChargeCancel: () => lucasCtrl.cancelJumpCharge(),
@@ -287,6 +287,8 @@ function bootstrapForest() {
       releaseCharge: () => lucasCtrl.releaseJumpCharge(),
       jump: () => lucasCtrl.triggerJump(),
       getState: () => lucasCtrl.getState(),
+      getCameraPreset: () => cameraRig.getActivePreset(),
+      getCameraPosition: () => camera.position.toArray(),
       colliderStats: surfaceCollider.stats
     };
     window.forestTime = {

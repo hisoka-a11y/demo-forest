@@ -5,7 +5,8 @@ const PRESET_CODES = {
   Digit2: 'macro',
   Digit3: 'elevation',
   Digit4: 'aerial',
-  Digit5: 'lucas'
+  Digit5: 'lucas',
+  Digit6: 'portrait'
 };
 
 const MOVE_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);

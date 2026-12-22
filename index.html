@@ -22,7 +22,7 @@
         <span class="hud-emblem" aria-hidden="true"></span>
         <div class="hud-title">林境 · 倒伏古木</div>
       </div>
-      <div class="hud-subtitle">WASD 爬行 · 空格短跳/蓄力扑跳 · 1-5 机位 · H 净屏</div>
+      <div class="hud-subtitle">WASD 爬行 · 空格短跳/蓄力扑跳 · 1-6 机位 · H 净屏</div>
     </header>
 
     <!-- Top-right: compact time-of-day & system pixel toolbar (frees bottom-center jump view) -->
@@ -56,8 +56,11 @@
       <button class="px-btn" data-preset="macro"><kbd>2</kbd>微距</button>
       <button class="px-btn" data-preset="elevation"><kbd>3</kbd>侧观</button>
       <button class="px-btn" data-preset="aerial"><kbd>4</kbd>鸟瞰</button>
-      <button class="px-btn lucas-focus-btn is-attention" data-preset="lucas" title="聚焦并跟随跳蛛卢卡斯 (5 或直接按 WASD)">
+      <button class="px-btn lucas-focus-btn is-attention" data-preset="lucas" title="平滑定位到卢卡斯所在位置，保持自由视角 (5)">
         <span class="lucas-dot" aria-hidden="true"></span><kbd>5</kbd>卢卡斯
+      </button>
+      <button class="px-btn" data-preset="portrait" title="卢卡斯肖像特写：近景看表情与拍照 (6)">
+        <kbd>6</kbd>特写
       </button>
     </nav>
 
@@ -89,7 +92,7 @@
                 <span class="journal-name">琥珀小甲虫</span>
                 <span class="journal-tag">日间</span>
               </div>
-              <div class="journal-hint">直走靠近易惊动，长按空格蓄力潜扑最佳</div>
+              <div class="journal-hint">直走靠近会吓跑，蓄力跳起扑中才算捕获</div>
             </div>
             <span class="journal-count" id="val-eco-beetle">0/3</span>
           </div>
@@ -101,7 +104,7 @@
                 <span class="journal-name">幽光萤蛾</span>
                 <span class="journal-tag tag-night">夜晚/午夜</span>
               </div>
-              <div class="journal-hint">黄昏后现身于荧光菌上方，蓄力凌空拦截</div>
+              <div class="journal-hint">入夜后现身于荧光菌上方，蓄力跳起凌空拦截</div>
             </div>
             <span class="journal-count" id="val-eco-moth">0/3</span>
           </div>

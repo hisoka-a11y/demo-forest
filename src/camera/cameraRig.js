@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { forestUniforms } from '../art/forestMaterial.js';
 
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
 /**
- * Unified camera rig owning OrbitControls, preset fly-in transitions,
- * smooth Lucas follow-cam, spring-arm bark/ground clearance, foliage occluder fade,
- * arrow-key panning, and dynamic DOF auto-focus.
+ * Free-camera diorama rig owning OrbitControls, smooth one-shot preset fly-ins
+ * (including on-demand focus onto Lucas without sticky tracking), subtle close-up
+ * foliage occluder fade, arrow-key panning, and dynamic DOF auto-focus.
  */
 export function createCameraRig({
   camera,
@@ -13,8 +15,6 @@ export function createCameraRig({
   cameraConfig,
   getFollowTarget,
   getDynamicPreset,
-  surfaceCollider,
-  getGroundHeight,
   onPresetChange
 }) {
   const { presets, panBounds, controls: ctrlCfg, transitionDuration, panSpeedUnitsPerSec } = cameraConfig;
@@ -38,7 +38,6 @@ export function createCameraRig({
   let targetFocusRange = presets.overview.focusRange;
   let userInteracting = false;
   let activePreset = 'overview';
-  let followEnabled = false;
   let focusFadeStrength = 0;
 
   // Scratch vectors (zero per-frame allocation)
@@ -47,16 +46,6 @@ export function createCameraRig({
   const _moveDelta = new THREE.Vector3();
   const _followTarget = new THREE.Vector3();
   const _followDelta = new THREE.Vector3();
-  const _springHit = {
-    point: new THREE.Vector3(),
-    normal: new THREE.Vector3(),
-    distance: 0,
-    faceIndex: -1,
-    kind: 0,
-    kindName: 'log'
-  };
-  const _springDir = new THREE.Vector3();
-  const _springDesired = new THREE.Vector3();
 
   function onControlStart() {
     activeTransition = null;
@@ -77,33 +66,32 @@ export function createCameraRig({
   }
 
   function selectPreset(key) {
-    const preset = key === 'lucas' && getDynamicPreset ? getDynamicPreset(key) : presets[key];
+    const dynamicPreset = getDynamicPreset ? getDynamicPreset(key) : null;
+    const preset = dynamicPreset || presets[key];
     if (!preset) return;
 
     activePreset = key;
-    followEnabled = key === 'lucas';
     activeTransition = {
       startPos: camera.position.clone(),
       endPos: preset.pos.clone(),
       startTarget: controls.target.clone(),
       endTarget: preset.target.clone(),
       progress: 0,
-      duration: transitionDuration
+      duration: preset.transitionDuration ?? transitionDuration
     };
-    targetFocusRange = preset.focusRange;
+    targetFocusRange = preset.focusRange ?? targetFocusRange;
 
     if (onPresetChange) onPresetChange(key);
   }
 
   function cancelAutoTracking() {
     activeTransition = null;
-    followEnabled = false;
   }
 
   function update(dt, { panKeysDown, pipeline } = {}) {
-    // 1. Preset fly-in transition or smooth follow-cam with spring-arm clearance
+    // 1. One-shot smooth preset fly-in transition (leaves camera 100% free once settled)
     if (activeTransition) {
-      if (activePreset === 'lucas' && getFollowTarget) {
+      if ((activePreset === 'lucas' || activePreset === 'portrait') && getFollowTarget) {
         getFollowTarget(_followTarget);
         const shift = _followDelta.subVectors(_followTarget, activeTransition.endTarget);
         activeTransition.endTarget.add(shift);
@@ -115,42 +103,14 @@ export function createCameraRig({
       camera.position.lerpVectors(activeTransition.startPos, activeTransition.endPos, ease);
       controls.target.lerpVectors(activeTransition.startTarget, activeTransition.endTarget, ease);
       if (t >= 1) activeTransition = null;
-    } else if (followEnabled && getFollowTarget) {
-      getFollowTarget(_followTarget);
-      const followAlpha = 1.0 - Math.exp(-dt * 10.5);
-      _followDelta.subVectors(_followTarget, controls.target).multiplyScalar(followAlpha);
-      controls.target.add(_followDelta);
-      camera.position.add(_followDelta);
-
-      // BVH spring-arm clearance: prevents camera from clipping inside trunks, mossy boulders, or forest floor
-      if (!userInteracting) {
-        _springDir.subVectors(camera.position, _followTarget);
-        const camDist = _springDir.length();
-        if (camDist > 0.6 && surfaceCollider) {
-          _springDir.divideScalar(camDist);
-          if (
-            surfaceCollider.cameraRaycast(_followTarget, _springDir, camDist, _springHit) &&
-            _springHit.distance < camDist - 0.18
-          ) {
-            const safeDist = Math.max(2.15, _springHit.distance - 0.35);
-            _springDesired.copy(_followTarget).addScaledVector(_springDir, safeDist);
-            _springDesired.y += 0.42;
-            camera.position.lerp(_springDesired, 1.0 - Math.exp(-dt * 6.0));
-          }
-        }
-        if (getGroundHeight) {
-          const minFloorY = getGroundHeight(camera.position.x, camera.position.z) + 0.75;
-          if (camera.position.y < minFloorY) {
-            camera.position.y = THREE.MathUtils.lerp(camera.position.y, minFloorY, 1.0 - Math.exp(-dt * 8.0));
-          }
-        }
-      }
     }
 
-    // 2. Smooth Bayer dither fade for ferns/foliage standing strictly between camera & Lucas
+    // 2. Subtle Bayer dither fade ONLY when camera is zoomed in close to Lucas
     if (getFollowTarget) {
       getFollowTarget(_followTarget);
-      const fadeTarget = followEnabled || activePreset === 'lucas' ? 1.0 : 0.0;
+      const camDistToLucas = camera.position.distanceTo(_followTarget);
+      const isCloseToLucas = (activePreset === 'lucas' || activePreset === 'portrait') && camDistToLucas < 10.5;
+      const fadeTarget = isCloseToLucas ? THREE.MathUtils.smoothstep(10.5 - camDistToLucas, 0, 3.0) : 0.0;
       focusFadeStrength = THREE.MathUtils.lerp(focusFadeStrength, fadeTarget, 1.0 - Math.exp(-dt * 8.0));
       forestUniforms.uFocusTarget.value.copy(_followTarget);
       forestUniforms.uFocusFadeStrength.value = focusFadeStrength;
@@ -161,7 +121,7 @@ export function createCameraRig({
       camera.getWorldDirection(_forwardVec);
       _forwardVec.y = 0;
       if (_forwardVec.lengthSq() > 0.0001) _forwardVec.normalize();
-      _rightVec.crossVectors(_forwardVec, THREE.Object3D.DEFAULT_UP).normalize();
+      _rightVec.crossVectors(_forwardVec, WORLD_UP).normalize();
 
       _moveDelta.set(0, 0, 0);
       const speed = panSpeedUnitsPerSec * dt;
@@ -191,7 +151,7 @@ export function createCameraRig({
     cancelAutoTracking,
     isUserInteracting: () => userInteracting,
     getActivePreset: () => activePreset,
-    isFollowing: () => followEnabled,
+    isFollowing: () => false,
     getTarget: () => controls.target,
     getDistanceToTarget: () => camera.position.distanceTo(controls.target),
     update,

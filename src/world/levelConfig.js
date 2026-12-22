@@ -30,6 +30,13 @@ export const LEVEL_CONFIG = {
     },
     transitionDuration: 1.15,
     panSpeedUnitsPerSec: 5.5,
+    followGameplay: {
+      distance: 7.8,
+      elevation: 0.48,
+      azimuth: 0.28,
+      focusRange: 8.4,
+      transitionDuration: 0.9
+    },
     presets: {
       overview: {
         pos: new THREE.Vector3(1.8, 15.2, 27.6),

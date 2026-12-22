@@ -12,14 +12,14 @@ export const SPECIES_META = Object.freeze({
     name: '晨露玉珠',
     periodLabel: '全天',
     hint: '沿古木与苔石漫步或轻跳拾取',
-    accent: '#9cf6ec',
+    accent: '#dff7ef',
     targetCount: 4
   }),
   beetle: Object.freeze({
     id: 'beetle',
     name: '琥珀小甲虫',
     periodLabel: '日间',
-    hint: '直走靠近易惊动，长按空格蓄力潜扑最佳',
+    hint: '直走靠近会吓跑，蓄力跳起扑中才能捕获',
     accent: '#f4c468',
     targetCount: 3
   }),
@@ -27,8 +27,8 @@ export const SPECIES_META = Object.freeze({
     id: 'moth',
     name: '幽光萤蛾',
     periodLabel: '夜晚 / 午夜',
-    hint: '切换至黄昏后出现，蓄力抛物线凌空拦截',
-    accent: '#82f5d8',
+    hint: '入夜后现身于荧光菌上方，蓄力跳起凌空拦截',
+    accent: '#6ef2dc',
     targetCount: 3
   })
 });
@@ -40,15 +40,15 @@ function createDewTexture() {
   const w = 24;
   const h = 24;
   const { canvas, ctx } = makePixelCanvas(w, h);
-  const pal = ['#2f7e78', '#54b4a8', '#8ae4d6', '#c6fff6', '#f4fffe'];
+  const pal = ['#223b38', '#3f635d', '#729c93', '#b4dcd1', '#f5fffc'];
 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const nx = (x + 0.5) / w;
       const ny = (y + 0.5) / h;
-      const topLight = (1.0 - ny) * 0.55 + (1.0 - nx) * 0.35;
-      const glint = Math.hypot(nx - 0.32, ny - 0.28) < 0.16 ? 0.45 : 0;
-      const dither = ((x & 1) ^ (y & 1)) ? 0.03 : -0.03;
+      const topLight = (1.0 - ny) * 0.62 + (1.0 - nx) * 0.14 + 0.08;
+      const glint = Math.hypot(nx - 0.32, ny - 0.3) < 0.14 ? 0.48 : 0;
+      const dither = ((x & 1) ^ (y & 1)) ? 0.02 : -0.02;
       const idx = Math.max(0, Math.min(pal.length - 1, Math.floor((topLight + glint + dither) * pal.length)));
       ctx.fillStyle = pal[idx];
       ctx.fillRect(x, y, 1, 1);
@@ -95,30 +95,30 @@ function createBeetleShellTexture() {
 }
 
 function createMothWingTexture() {
-  const w = 24;
-  const h = 24;
+  const w = 16;
+  const h = 16;
   const { canvas, ctx } = makePixelCanvas(w, h);
-  const pal = ['#1a4f4a', '#2e8378', '#5bc4b0', '#9af4de', '#e2fff8'];
+  const pal = ['#2d9c8b', '#4cc4ae', '#85ecd6'];
+  const outline = '#0d2f2c';
+  const eyeRing = '#16463f';
+  const eyeCore = '#d9fff4';
 
-  // Hand-pixeled graceful swept lunar-moth wing anchored cleanly along left edge (x = 0)
-  for (let y = 2; y < h - 2; y++) {
-    const t = (y - 2) / (h - 5); // 0 top forewing -> 1 lower tail
-    const span = t < 0.58
-      ? Math.sin((t / 0.58) * Math.PI * 0.85 + 0.15) * 20
-      : Math.sin(((t - 0.52) / 0.48) * Math.PI) * 13;
-    const maxX = Math.max(2, Math.round(span));
+  // Hand-pixeled 16x16 wing row spans anchored along hinge x=0 (y grows toward local +Z front forewing)
+  const ends = [0, 3, 5, 7, 9, 10, 10, 10, 11, 13, 14, 14, 13, 11, 8, 4];
 
-    for (let x = 0; x < maxX; x++) {
-      const u = x / Math.max(1, maxX - 1);
-      // Glowing pixel eyespot on outer forewing + bright tip edge
-      const eyeDist = Math.hypot(x - 13, y - 9);
-      let tone = 0.24 + u * 0.52 + (1.0 - t) * 0.18;
-      if (eyeDist < 2.6) tone = 0.96;
-      else if (eyeDist < 3.6) tone = 0.12;
-      else if (u > 0.84) tone += 0.2;
+  const filled = (x, y) => y >= 0 && y < h && x >= 0 && x < ends[y];
 
-      const idx = Math.max(0, Math.min(pal.length - 1, Math.floor(tone * pal.length)));
-      ctx.fillStyle = pal[idx];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < ends[y]; x++) {
+      const isEdge = !filled(x + 1, y) || !filled(x - 1, y) || !filled(x, y + 1) || !filled(x, y - 1);
+      if (isEdge) {
+        ctx.fillStyle = outline;
+      } else {
+        const u = x / Math.max(1, ends[y] - 1);
+        const tone = 0.25 + u * 0.5 + (y > 8 ? 0.2 : 0);
+        const eyeD2 = (x - 9) * (x - 9) + (y - 10) * (y - 10);
+        ctx.fillStyle = eyeD2 <= 2 ? eyeCore : eyeD2 <= 5 ? eyeRing : pal[Math.min(2, Math.floor(tone * 3))];
+      }
       ctx.fillRect(x, y, 1, 1);
     }
   }
@@ -131,22 +131,30 @@ function createMothWingTexture() {
 function buildDewdropMesh(dewMat, glintMat, ringMat) {
   const root = new THREE.Group();
 
-  // Slightly elongated faceted pixel teardrop resting cleanly at y = 0
-  const dropGeo = new THREE.OctahedronGeometry(0.125, 1);
-  dropGeo.scale(1.0, 1.24, 1.0);
-  dropGeo.translate(0, 0.135, 0);
+  // Rounded low-poly water droplet silhouette (plump base, soft point) instead of faceted crystal
+  const profile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.072, 0.012),
+    new THREE.Vector2(0.108, 0.048),
+    new THREE.Vector2(0.116, 0.088),
+    new THREE.Vector2(0.098, 0.132),
+    new THREE.Vector2(0.062, 0.172),
+    new THREE.Vector2(0.024, 0.205),
+    new THREE.Vector2(0.0, 0.218)
+  ];
+  const dropGeo = new THREE.LatheGeometry(profile, 10);
   const dropMesh = new THREE.Mesh(dropGeo, dewMat);
   dropMesh.castShadow = false;
   dropMesh.receiveShadow = true;
   root.add(dropMesh);
 
-  // Tiny crisp pixel specular sparkle bead near crown
-  const glint = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.048, 0.048), glintMat);
-  glint.position.set(-0.04, 0.205, 0.06);
+  // Tiny crisp pixel specular sparkle bead on upper-left shoulder
+  const glint = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.038, 0.038), glintMat);
+  glint.position.set(-0.042, 0.148, 0.052);
   root.add(glint);
 
-  // Whisper-subtle shimmering moisture ring hugging the moss beneath
-  const ringGeo = new THREE.RingGeometry(0.13, 0.19, 10);
+  // Dark moist contact halo anchoring the droplet onto the moss
+  const ringGeo = new THREE.RingGeometry(0.115, 0.165, 12);
   ringGeo.rotateX(-Math.PI * 0.5);
   const ring = new THREE.Mesh(ringGeo, ringMat);
   ring.position.y = 0.015;
@@ -204,14 +212,14 @@ function buildAmberBeetleMesh(shellMat, darkMat, alertMat) {
     }
   }
 
-  // Tiny pixel exclamation mark shown briefly ONLY when startled
+  // Crisp pixel exclamation mark shown whenever the beetle is fleeing
   const alertGroup = new THREE.Group();
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.12, 0.045), alertMat);
-  bar.position.y = 0.09;
-  const dot = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.045), alertMat);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.06), alertMat);
+  bar.position.y = 0.11;
+  const dot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), alertMat);
   dot.position.y = 0.0;
   alertGroup.add(bar, dot);
-  alertGroup.position.set(0, 0.34, 0.06);
+  alertGroup.position.set(0, 0.38, 0.06);
   alertGroup.visible = false;
   root.add(alertGroup);
 
@@ -225,7 +233,7 @@ function buildLunarMothMesh(wingMat, bodyMat, lanternMat) {
   const root = new THREE.Group();
 
   // Slender velvety thorax + luminous firefly-moth lantern abdomen
-  const thorax = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.055, 0.14), bodyMat);
+  const thorax = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.06, 0.16), bodyMat);
   root.add(thorax);
 
   const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), lanternMat);
@@ -276,19 +284,19 @@ export function createMicroEcology({ surfaceCollider, fallenTrees }) {
 
   const dewMat = createPixelForestMaterial({
     map: dewTex,
-    color: '#e4fff4',
-    emissive: '#2f8c7a',
-    emissiveIntensity: 0.24,
-    dappleStrength: 0.45,
+    color: '#f2fff9',
+    emissive: '#7aa79e',
+    emissiveIntensity: 0.08,
+    dappleStrength: 0.35,
     celSteps: 4.0,
-    rimStrength: 0.48
+    rimStrength: 0.34
   });
 
-  const glintMat = new THREE.MeshBasicMaterial({ color: '#f6fffe' });
+  const glintMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
   const dewRingMat = new THREE.MeshBasicMaterial({
-    color: '#9cf6ec',
+    color: '#10261f',
     transparent: true,
-    opacity: 0.32,
+    opacity: 0.36,
     depthWrite: false
   });
 
@@ -313,24 +321,24 @@ export function createMicroEcology({ surfaceCollider, fallenTrees }) {
 
   const mothWingMat = createPixelForestMaterial({
     map: mothWingTex,
-    color: '#ecfffa',
-    emissive: '#5af2d4',
-    emissiveIntensity: 1.05,
+    color: '#f0fffb',
+    emissive: '#3cc8b0',
+    emissiveIntensity: 0.42,
     alphaTest: 0.35,
     side: THREE.DoubleSide,
-    dappleStrength: 0.25,
+    dappleStrength: 0.2,
     celSteps: 4.0,
-    rimStrength: 0.45
+    rimStrength: 0.3
   });
 
   const mothBodyMat = createPixelForestMaterial({
-    color: '#1b3f3c',
-    emissive: '#226c62',
-    emissiveIntensity: 0.38,
+    color: '#12312e',
+    emissive: '#1f6a5e',
+    emissiveIntensity: 0.24,
     celSteps: 3.0
   });
 
-  const mothLanternMat = new THREE.MeshBasicMaterial({ color: '#b4fff0' });
+  const mothLanternMat = new THREE.MeshBasicMaterial({ color: '#8afce2' });
 
   // Scratch objects (zero per-frame allocation)
   const _hit = {
@@ -610,15 +618,15 @@ export function createMicroEcology({ surfaceCollider, fallenTrees }) {
     }
   }
 
-  function captureSpecimen(s, lucasState) {
+  function captureSpecimen(s, isAirborne) {
     if (s.collected) return;
     s.collected = true;
     s.mesh.visible = false;
     spawnCaptureBurst(s.pos, s.species);
 
     const progress = getProgress();
-    const isStealthPounce = s.species === 'beetle' && (lucasState.isAirborne || lucasState.isJumping);
-    const isAerialIntercept = s.species === 'moth' && (lucasState.isAirborne || lucasState.isJumping);
+    const isStealthPounce = s.species === 'beetle' && isAirborne;
+    const isAerialIntercept = s.species === 'moth' && isAirborne;
 
     if (onCaptureCallback) {
       onCaptureCallback({
@@ -658,10 +666,12 @@ export function createMicroEcology({ surfaceCollider, fallenTrees }) {
     if (!lucasCtrl) return;
 
     lucasCtrl.getPosition(_lucasPos);
-    const lState = lucasCtrl.getState();
     const lucasAirborne = lucasCtrl.isAirborne();
-    const lucasCharging = lState.isCharging;
-    const lucasWalking = lState.isWalking;
+    const lucasPounce = lucasCtrl.isPounceActive ? lucasCtrl.isPounceActive() : lucasAirborne;
+    const lucasWindup = lucasCtrl.isJumpWindup ? lucasCtrl.isJumpWindup() : false;
+    const lucasCharging = lucasCtrl.isCharging();
+    const lucasWalking = lucasCtrl.isWalking();
+    const lucasJumping = lucasCtrl.isJumping();
 
     // Diurnal & nocturnal smooth ecological emergence curves
     const beetleTargetVis = 1.0 - THREE.MathUtils.smoothstep(nightFactor, 0.45, 0.78);
@@ -672,16 +682,16 @@ export function createMicroEcology({ surfaceCollider, fallenTrees }) {
       if (s.collected) continue;
 
       if (s.species === 'dew') {
-        // Gentle crystal breathing bob + sparkle rotation
-        const bob = Math.sin(elapsed * 2.4 + s.phase) * 0.014;
+        // Water droplet sits nearly flush on moss with subtle surface-tension shimmer
+        const bob = Math.sin(elapsed * 2.4 + s.phase) * 0.004;
         s.mesh.userData.dropMesh.position.y = bob;
-        s.mesh.userData.glint.position.y = 0.205 + bob;
-        s.mesh.userData.ring.scale.setScalar(1.0 + Math.sin(elapsed * 2.0 + s.phase) * 0.12);
-        dewMat.emissiveIntensity = THREE.MathUtils.lerp(0.24, 0.58, nightFactor);
+        s.mesh.userData.glint.position.y = 0.148 + bob;
+        s.mesh.userData.ring.scale.setScalar(1.0 + Math.sin(elapsed * 2.0 + s.phase) * 0.03);
+        dewMat.emissiveIntensity = THREE.MathUtils.lerp(0.08, 0.22, nightFactor);
 
         const dist = s.pos.distanceTo(_lucasPos);
         if (dist < (lucasAirborne ? 0.95 : 0.78)) {
-          captureSpecimen(s, { ...lState, isAirborne: lucasAirborne });
+          captureSpecimen(s, lucasAirborne);
         }
       } else if (s.species === 'beetle') {
         s.activeWeight = THREE.MathUtils.lerp(s.activeWeight, beetleTargetVis, 1 - Math.exp(-dt * 4.0));
@@ -693,30 +703,30 @@ export function createMicroEcology({ surfaceCollider, fallenTrees }) {
         s.mesh.scale.setScalar(s.activeWeight);
 
         const dist = s.pos.distanceTo(_lucasPos);
-        // Capture check first (generous pounce hitbox rewards skillful charged leaps!)
-        const catchRad = lucasAirborne || lState.isJumping ? 1.05 : 0.72;
-        if (s.activeWeight > 0.65 && dist < catchRad) {
-          captureSpecimen(s, { ...lState, isAirborne: lucasAirborne });
+        // Airborne + touchdown pounce window captures cleanly; walking straight up startles instead
+        if (s.activeWeight > 0.65 && lucasPounce && dist < 1.12) {
+          captureSpecimen(s, true);
           continue;
         }
 
-        // Stealth & Startle AI: upright footsteps startle beetle, crouch/charge keeps it oblivious!
-        if (lucasWalking && !lucasCharging && !lucasAirborne && dist < 2.35 && s.activeWeight > 0.65) {
-          s.alertTimer = 1.45;
+        if (s.activeWeight > 0.65 && !lucasCharging && !lucasPounce && !lucasWindup) {
+          if ((lucasWalking && dist < 2.45) || (!lucasJumping && dist < 0.95)) {
+            s.alertTimer = 1.6;
+          }
         }
 
         let moved = false;
         if (s.alertTimer > 0) {
           s.alertTimer = Math.max(0, s.alertTimer - dt);
-          s.mesh.userData.alertGroup.visible = s.alertTimer > 0.75;
-          s.mesh.userData.alertGroup.position.y = 0.34 + Math.sin(elapsed * 22.0) * 0.025;
+          s.mesh.userData.alertGroup.visible = s.alertTimer > 0.2 || Math.floor(elapsed * 12) % 2 === 0;
+          s.mesh.userData.alertGroup.position.y = 0.38 + Math.sin(elapsed * 22.0) * 0.025;
 
-          // Scuttle away from Lucas along the curved surface
+          // Scuttle away faster than Lucas's crawl speed so running on foot cannot run it down
           _delta.subVectors(s.pos, _lucasPos);
           _delta.addScaledVector(s.normal, -_delta.dot(s.normal));
           if (_delta.lengthSq() > 1e-4) {
             _delta.normalize();
-            moved = stepBeetleAlongSurface(s, _delta, 1.95 * dt);
+            moved = stepBeetleAlongSurface(s, _delta, 2.9 * dt);
           }
         } else {
           s.mesh.userData.alertGroup.visible = false;
@@ -771,21 +781,21 @@ export function createMicroEcology({ surfaceCollider, fallenTrees }) {
         if (vx * vx + vz * vz > 1e-7) {
           const targetYaw = Math.atan2(vx, vz);
           _quatA.setFromAxisAngle(WORLD_UP, targetYaw);
-          _quatB.setFromAxisAngle(WORLD_RIGHT, 0.14);
+          _quatB.setFromAxisAngle(WORLD_RIGHT, 0.18);
           s.mesh.quaternion.slerp(_quatA.multiply(_quatB), 1 - Math.exp(-dt * 8.0));
         }
         s.mesh.position.copy(s.pos);
 
-        // Soft luminous wing flutter (~11 Hz)
-        const flap = Math.sin(elapsed * 22.0 + s.phase * 3.0) * 0.68 + 0.18;
+        // Shallow V-dihedral wingbeat keeps wing silhouette readable instead of edge-on flicker
+        const flap = Math.sin(elapsed * 13.0 + s.phase * 3.0) * 0.48 + 0.34;
         s.mesh.userData.leftPivot.rotation.z = -flap;
         s.mesh.userData.rightPivot.rotation.z = flap;
         s.mesh.userData.lantern.scale.setScalar(0.92 + Math.sin(elapsed * 5.0 + s.phase) * 0.16);
 
-        // Generous mid-air intercept radius rewards soaring nocturnal ballistic leaps!
+        // Mid-air intercept only: walking underneath does not vacuum moths
         const dist = s.pos.distanceTo(_lucasPos);
-        if (s.activeWeight > 0.55 && dist < (lucasAirborne || lState.isJumping ? 1.15 : 0.86)) {
-          captureSpecimen(s, { ...lState, isAirborne: lucasAirborne });
+        if (s.activeWeight > 0.55 && lucasAirborne && dist < 1.22) {
+          captureSpecimen(s, true);
         }
       }
     }

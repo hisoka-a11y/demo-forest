@@ -96,7 +96,7 @@ export function bindForestHud({
     presetBtns.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.preset === key);
     });
-    if (key === 'lucas') markLucasDiscovered();
+    if (key === 'lucas' || key === 'portrait') markLucasDiscovered();
   }
 
   function setActiveTime(key) {
