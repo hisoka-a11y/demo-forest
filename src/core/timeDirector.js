@@ -122,8 +122,11 @@ export function createTimeDirector({
       logFungiAndVines.userData.updateFungiGlow(state.fungiGlow * (1.0 + musicBreath * 0.12), elapsed);
     }
 
-    // 6. Post-processing filmic color grade, exposure, bloom & vignette
+    // 6. Post-processing filmic color grade, exposure, bloom & sun-directional edge highlight
     pipeline.clearColor.copy(state.skyClear);
+    pipeline.sunDir.copy(state.sunDir);
+    pipeline.edgeHighlightTint.copy(state.rimColor);
+    pipeline.celestialPresence = state.celestialPresence;
     pipeline.exposure = state.exposure;
     pipeline.bloomThreshold = state.bloomThreshold;
     pipeline.bloomBoost = state.bloomBoost * (1.0 + musicBreath * 0.075);

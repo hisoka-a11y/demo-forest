@@ -56,6 +56,10 @@ export class PixelDofPipeline {
     this.vignetteMin = 0.76;
     this.focusDistance = 18.5;
     this.focusRange = 6.2;
+    this.sunDir = new THREE.Vector3(-0.68, 0.68, 0.22).normalize();
+    this.edgeHighlightTint = new THREE.Vector3(1.05, 1.0, 0.6);
+    this.celestialPresence = 1.0;
+    this._sunViewDir = new THREE.Vector3();
 
     this.width = 1;
     this.height = 1;
@@ -332,6 +336,9 @@ export class PixelDofPipeline {
         uTiltStrength: { value: this.tiltStrength },
         uBloomStrength: { value: this.bloomStrength },
         uEdgeStrength: { value: 0.16 },
+        uSunScreenDir: { value: new THREE.Vector2(-0.707, 0.707) },
+        uEdgeHighlightTint: { value: this.edgeHighlightTint.clone() },
+        uCelestialPresence: { value: this.celestialPresence },
         uExposure: { value: this.exposure },
         uGradeShadow: { value: this.gradeShadow.clone() },
         uGradeHighlight: { value: this.gradeHighlight.clone() },
@@ -355,6 +362,9 @@ export class PixelDofPipeline {
         uniform float uTiltStrength;
         uniform float uBloomStrength;
         uniform float uEdgeStrength;
+        uniform vec2 uSunScreenDir;
+        uniform vec3 uEdgeHighlightTint;
+        uniform float uCelestialPresence;
         uniform float uExposure;
         uniform vec3 uGradeShadow;
         uniform vec3 uGradeHighlight;
@@ -391,23 +401,50 @@ export class PixelDofPipeline {
           float centerZ = linearizeDepth(texture2D(tSceneDepth, pixelUv).r);
           float centerCoC = abs(computeSignedCoC(centerZ, pixelUv));
 
-          // Subtle pixel-art depth silhouette crease on sharp in-focus hero elements
-          // (makes moss pillows, overlapping branches, ferns & Lucas pop cleanly!)
+          // Dual-channel 1px pixel-art edge craft on sharp in-focus hero elements (t3ssel8r):
+          //   1. Distance-adaptive dark contact crease where a deeper surface tucks behind a closer object
+          //   2. Sun-directional 1px convex crest micro-highlight strictly on sunlit ridges & overhangs
+          //      (never brightens dark shadowed log bellies, dark boulders, or Lucas's pure-black eyes!)
           if (centerCoC < 0.25 && uEdgeStrength > 0.001) {
             vec2 pxStep = 1.0 / uPixelRes;
             float zR = linearizeDepth(texture2D(tSceneDepth, pixelUv + vec2(pxStep.x, 0.0)).r);
             float zU = linearizeDepth(texture2D(tSceneDepth, pixelUv + vec2(0.0, pxStep.y)).r);
             float zL = linearizeDepth(texture2D(tSceneDepth, pixelUv - vec2(pxStep.x, 0.0)).r);
             float zD = linearizeDepth(texture2D(tSceneDepth, pixelUv - vec2(0.0, pxStep.y)).r);
-            float minN = min(min(zR, zU), min(zL, zD));
-            float maxN = max(max(zR, zU), max(zL, zD));
-            // Gentle dark contact shadow on far edge behind closer object
-            float crease = smoothstep(0.45, 2.2, centerZ - minN);
-            // Delicate sunlit micro-rim where a closer object overhangs deeper hollow
-            float rim = smoothstep(0.65, 2.8, maxN - centerZ);
             float sharpFactor = 1.0 - smoothstep(0.0, 0.25, centerCoC);
+
+            // Channel 1: Restrained contact crease on far edge tucked behind closer object
+            float minN = min(min(zR, zU), min(zL, zD));
+            float creaseThresh = mix(0.14, 0.45, smoothstep(4.0, 22.0, centerZ));
+            float crease = smoothstep(creaseThresh, creaseThresh * 4.2, centerZ - minN);
             sharpCol *= 1.0 - crease * uEdgeStrength * 0.72 * sharpFactor;
-            sharpCol += sharpCol * rim * uEdgeStrength * 0.28 * sharpFactor;
+
+            // Channel 2: Sun-directional 1px convex micro-highlight (silhouettes + sharp internal ridges)
+            float dR = zR - centerZ;
+            float dL = zL - centerZ;
+            float dU = zU - centerZ;
+            float dD = zD - centerZ;
+            vec2 sun2 = uSunScreenDir;
+            float sunJumpX = sun2.x > 0.0 ? max(0.0, dR) * sun2.x : max(0.0, dL) * (-sun2.x);
+            float sunJumpY = sun2.y > 0.0 ? max(0.0, dU) * sun2.y : max(0.0, dD) * (-sun2.y);
+            float rimThresh = mix(0.20, 0.62, smoothstep(4.0, 22.0, centerZ));
+            float sunSilhouette = smoothstep(rimThresh, rimThresh * 3.6, sunJumpX + sunJumpY);
+
+            // 1px perspective-invariant internal convex ridge curvature (0 on flat planes & gentle rock bevels)
+            float pxWorld = max(0.008, centerZ * 0.0022);
+            float cap = pxWorld * 6.0;
+            float cX = (clamp(dL, -cap, cap) + clamp(dR, -cap, cap)) * 0.5 / pxWorld;
+            float cY = (clamp(dD, -cap, cap) + clamp(dU, -cap, cap)) * 0.5 / pxWorld;
+            float ridgeX = (dL > 0.0 && dR > 0.0) ? max(0.0, cX) : 0.0;
+            float ridgeY = (dD > 0.0 && dU > 0.0) ? max(0.0, cY) : 0.0;
+            float convexRidge = smoothstep(0.62, 2.0, max(ridgeX, ridgeY));
+
+            float pxLuma = dot(sharpCol, vec3(0.2126, 0.7152, 0.0722));
+            // Keep deep shadows, dark valley boulders & Lucas's pitch-black eyes 100% untouched
+            float litProtect = smoothstep(0.045, 0.20, pxLuma);
+            float convexHighlight = max(sunSilhouette * 0.92, convexRidge * 0.68) * litProtect * uCelestialPresence;
+            vec3 edgeLift = sharpCol * (0.55 + uEdgeHighlightTint * 0.52);
+            sharpCol += edgeLift * convexHighlight * uEdgeStrength * 0.85 * sharpFactor;
           }
 
           // Recombine razor-sharp full-res focal pixels with silky half-res Vogel-Disc bokeh
@@ -610,6 +647,15 @@ export class PixelDofPipeline {
     cu.uDofStrength.value = this.dofStrength;
     cu.uTiltStrength.value = this.tiltStrength;
     cu.uBloomStrength.value = this.bloomStrength * this.bloomBoost;
+    this._sunViewDir.copy(this.sunDir).transformDirection(camera.matrixWorldInverse);
+    const sLen = Math.hypot(this._sunViewDir.x, this._sunViewDir.y);
+    if (sLen > 0.05) {
+      cu.uSunScreenDir.value.set(this._sunViewDir.x / sLen, this._sunViewDir.y / sLen);
+    } else {
+      cu.uSunScreenDir.value.set(0.0, 1.0);
+    }
+    cu.uEdgeHighlightTint.value.copy(this.edgeHighlightTint);
+    cu.uCelestialPresence.value = this.celestialPresence;
     cu.uExposure.value = this.exposure;
     cu.uGradeShadow.value.copy(this.gradeShadow);
     cu.uGradeHighlight.value.copy(this.gradeHighlight);
