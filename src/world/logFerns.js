@@ -53,8 +53,8 @@ function buildPlumeFrondGeo(length = 2.05, width = 1.02, arch = 0.85) {
     const vy = riseY + vFold + naturalTwist;
     pos.setXYZ(i, x, vy, droopZ);
 
-    // Base-anchored radial rosette dome normal: shades all fronds in a fern cluster as one
-    // cohesive 3D hemispherical pixel volume with clear sun-side vs shadow-side form!
+    // Base-anchored radial dome normal replaces raw plane normals (which face downward on arched
+    // fronds) so the whole rosette lights as one cohesive 3D leaf mass without card-angle seams.
     nTmp.set(x * 0.38, vy * 0.72 + length * 0.24, droopZ * 0.92).normalize();
     normals[i * 3] = nTmp.x;
     normals[i * 3 + 1] = nTmp.y;
@@ -111,7 +111,7 @@ function buildNestLeafGeo(width = 0.68, length = 1.42, arch = 0.38) {
     const vz = zOut - Math.abs(nx) * 0.03;
     pos.setXYZ(i, x, vy, vz);
 
-    // Sculpted lotus-cup dome normal radiating cleanly outward for rich 3-tone rosette depth
+    // Sculpted outward dome normal gives lotus-cup rosettes clear sun-side vs. shade-side volume.
     nTmp.set(x * 0.38, vy * 0.58 + length * 0.2, vz * 0.96 + 0.18).normalize();
     normals[i * 3] = nTmp.x;
     normals[i * 3 + 1] = nTmp.y;
@@ -142,7 +142,7 @@ function buildRibbonFrondGeo(width = 0.84, length = 2.25) {
     const cup = Math.abs(x) * 0.08;
     pos.setXYZ(i, x, yDrop, zArc + cup);
 
-    // Gentle outward-upward hanging dome normal so cascading strands never flip black on orbit
+    // Outward-upward dome normal keeps cascading strands consistently lit across orbit angles.
     nTmp.set(x * 0.25, 0.42 + (1.0 - t) * 0.22, 0.86).normalize();
     normals[i * 3] = nTmp.x;
     normals[i * 3 + 1] = nTmp.y;
@@ -176,9 +176,8 @@ export function createLogFerns(textures, fallenTrees) {
     sampleExactTrunkPoint
   } = fallenTrees;
 
-  // =========================================================================
-  // 1. MATERIALS (BRIGHT SUN-TRANSLUCENT WOODLAND GREENS + CRISP PIXEL EDGES)
-  // =========================================================================
+  // Materials use `foliageDome: true` with restrained rimStrength: upward dome normals sit at a
+  // grazing angle when viewed horizontally, so high Fresnel rim would wash fern crowns pale/chalky.
   const rhizomeMat = createPixelForestMaterial({
     color: '#6b7042',
     vertexColors: true,
@@ -435,14 +434,8 @@ export function createLogFerns(textures, fallenTrees) {
     }
   }
 
-  // =========================================================================
-  // 3. CURATED RESTRAINED LAYOUT (STRICTLY ON MOIST MOSS COLONIES!)
-  // =========================================================================
-
-  // --- 1) HERO PLUME FERNS + FIDDLEHEADS (3 iconic fountain anchors) ---
-  // #1 Upper-right crest before the bare splintered broken trunk crown:
-  // Shifted gently right & slightly rear of Lucas (t=0.675) so fronds frame the right side
-  // without draping across Lucas's silhouette or triggering Bayer occluder mesh in Preset 5!
+  // Placement follows natural epiphytic logic: only on moist moss patches, leaving bare bark open.
+  // #1 frames behind and right of the protagonist perch so fronds never cross the close-up sightline.
   addPlumeFernCluster({
     logId: 'upper',
     t: 0.785,
@@ -453,7 +446,6 @@ export function createLogFerns(textures, fallenTrees) {
     fiddleCount: 3,
     biasYaw: 0.52
   });
-  // #2 Lower-left mossy saddle anchor (pulled slightly inward so its fountain sweeps into hero frame!)
   addPlumeFernCluster({
     logId: 'lower',
     t: 0.275,
@@ -464,7 +456,6 @@ export function createLogFerns(textures, fallenTrees) {
     fiddleCount: 3,
     biasYaw: -0.3
   });
-  // #3 Lower-right shaded moss patch accent
   addPlumeFernCluster({
     logId: 'lower',
     t: 0.855,
@@ -476,8 +467,7 @@ export function createLogFerns(textures, fallenTrees) {
     biasYaw: 0.75
   });
 
-  // --- 2) EPIPHYTIC BIRD'S-NEST FERNS (4 lush glossy golden-angle vase rosettes) ---
-  // #1 Nestled right inside the mossy fork crotch where the upward broken limb meets Tree B!
+  // Bird's-nest fern rosettes seated in moist fork/terrace pockets without bridging bare-bark gaps
   addNestFernRosette({
     logId: 'upper',
     t: 0.78,
@@ -486,7 +476,6 @@ export function createLogFerns(textures, fallenTrees) {
     leafCount: 11,
     leanBias: 0.68
   });
-  // #2 Upper Log sunlit terrace shoulder (visibly front-and-center in "2 古树微距"!)
   addNestFernRosette({
     logId: 'upper',
     t: 0.455,
@@ -495,7 +484,6 @@ export function createLogFerns(textures, fallenTrees) {
     leafCount: 11,
     leanBias: 0.58
   });
-  // #3 Mid-right draped moss saddle on Tree A (keeps the bare wood gap completely open!)
   addNestFernRosette({
     logId: 'lower',
     t: 0.575,
@@ -504,7 +492,6 @@ export function createLogFerns(textures, fallenTrees) {
     leafCount: 11,
     leanBias: 0.62
   });
-  // #4 Quiet left moss pocket on Tree B near the crossing
   addNestFernRosette({
     logId: 'upper',
     t: 0.22,
@@ -514,8 +501,7 @@ export function createLogFerns(textures, fallenTrees) {
     leanBias: 0.58
   });
 
-  // --- 3) CASCADING RIBBON / CLIFF FERNS (2 restrained asymmetric drapes leaving warm bark negative space) ---
-  // #1 Upper-right canyon arch overhang (2 airy asymmetric planes so strands cascade organically without walling off bark)
+  // Restrained asymmetric hanging drapes leave exposed bark negative space underneath the arch.
   addCascadingRibbonCluster({
     logId: 'upper',
     t: 0.728,
@@ -524,7 +510,6 @@ export function createLogFerns(textures, fallenTrees) {
     scale: 1.02,
     spreadT: 0.036
   });
-  // #2 Delicate shorter trailing fern tips at the sunlit front-lower rim of Tree B's central moss terrace
   addCascadingRibbonCluster({
     logId: 'upper',
     t: 0.535,

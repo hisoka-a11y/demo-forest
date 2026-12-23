@@ -131,7 +131,7 @@ function createMothWingTexture() {
 function buildDewdropMesh(dewMat, glintMat, ringMat) {
   const root = new THREE.Group();
 
-  // Rounded low-poly water droplet silhouette (plump base, soft point) instead of faceted crystal
+  // Plump rounded lathe droplet reads as natural water rather than a sharp faceted crystal.
   const profile = [
     new THREE.Vector2(0.0, 0.0),
     new THREE.Vector2(0.072, 0.012),
@@ -171,20 +171,17 @@ function buildAmberBeetleMesh(shellMat, darkMat, alertMat) {
   const body = new THREE.Group();
   root.add(body);
 
-  // Domed amber-gold pixel carapace
   const elytraGeo = new THREE.SphereGeometry(0.145, 8, 6);
   elytraGeo.scale(0.88, 0.62, 1.24);
   const elytra = new THREE.Mesh(elytraGeo, shellMat);
   elytra.position.set(0, 0.115, -0.02);
   body.add(elytra);
 
-  // Dark pronotum & head
   const headGeo = new THREE.BoxGeometry(0.14, 0.09, 0.11);
   const head = new THREE.Mesh(headGeo, darkMat);
   head.position.set(0, 0.095, 0.155);
   body.add(head);
 
-  // Two cute tiny pixel antennae
   const antGeo = new THREE.BoxGeometry(0.022, 0.022, 0.095);
   const antL = new THREE.Mesh(antGeo, darkMat);
   antL.position.set(-0.045, 0.115, 0.225);
@@ -198,7 +195,6 @@ function buildAmberBeetleMesh(shellMat, darkMat, alertMat) {
   antR.rotation.x = -0.25;
   body.add(antR);
 
-  // 6 tiny animated pixel legs
   const legGeo = new THREE.BoxGeometry(0.085, 0.026, 0.026);
   const legs = [];
   for (let side of [-1, 1]) {
@@ -212,7 +208,7 @@ function buildAmberBeetleMesh(shellMat, darkMat, alertMat) {
     }
   }
 
-  // Crisp pixel exclamation mark shown whenever the beetle is fleeing
+  // Signal fleeing state visually so players learn walking straight up spooks beetles into escaping
   const alertGroup = new THREE.Group();
   const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.06), alertMat);
   bar.position.y = 0.11;
@@ -265,13 +261,11 @@ function buildLunarMothMesh(wingMat, bodyMat, lanternMat) {
 }
 
 /**
- * Restrained, poetic Day/Night Micro-Ecology Gameplay Loop ("林间微生态图鉴"):
- *
- * - 4 Morning Dewdrops (all day): serene exploration across Upper Log, Lower Log & Valley Boulder.
- * - 3 Amber Leaf-Beetles (dawn/noon/dusk): alert to upright footsteps -> rewards stealth crouch & charged pounce!
- * - 3 Lunar Firefly-Moths (dusk/night/midnight): gentle figure-8 aerial hover above Mycena fungi -> rewards mid-air intercept leaps!
- *
- * Strictly zero hot-path allocations, BVH surface-grounded, and faithful to the GEMINI.md Art Baseline.
+ * Day/Night micro-ecology loop separating three collectible species by distinct silhouette,
+ * color channel, active time window, and capture behavior:
+ * - Dewdrops (pearl-silver, all day): walk or hop to collect
+ * - Amber beetles (warm amber, daytime): startle on footsteps, rewarding charged pounce
+ * - Lunar moths (exclusive nocturnal cyan, dusk/night/midnight): aerial hover, rewarding mid-air intercept
  */
 export function createMicroEcology({ surfaceCollider, fallenTrees }) {
   const group = new THREE.Group();
@@ -786,7 +780,7 @@ export function createMicroEcology({ surfaceCollider, fallenTrees }) {
         }
         s.mesh.position.copy(s.pos);
 
-        // Shallow V-dihedral wingbeat keeps wing silhouette readable instead of edge-on flicker
+        // Keep a shallow V-dihedral wingbeat so thin wings stay visible instead of flickering edge-on.
         const flap = Math.sin(elapsed * 13.0 + s.phase * 3.0) * 0.48 + 0.34;
         s.mesh.userData.leftPivot.rotation.z = -flap;
         s.mesh.userData.rightPivot.rotation.z = flap;

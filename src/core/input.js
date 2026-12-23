@@ -13,9 +13,8 @@ const MOVE_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
 const PAN_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
 /**
- * Physical key-code (`e.code`) keyboard & canvas pointer interaction controller.
- * Keeps input layout-independent (safe under Chinese IME) and isolates raycast click
- * detection cleanly from OrbitControls drags.
+ * Keyboard & canvas pointer controller using physical `e.code` keys so movement works
+ * regardless of keyboard layout or active IME, while distinguishing clicks from OrbitControls drags.
  */
 export function createInputController({
   canvas,

@@ -1,15 +1,10 @@
 import * as THREE from 'three';
 
 /**
- * Unified 5-Stage + Continuous 24h Time-of-Day Director for the Primordial Pixel Forest.
- *
- * Design anchors:
- * - `noon` (12.5h) is 100% locked to the project's GEMINI.md Art Baseline.
- * - `dawn`, `dusk`, `night`, and `midnight` deliver four distinct HD-2D pixel-art moods
- *   driving light angle, shadow projection, sun/moonbeams, 3-tone mist, starlight,
- *   bioluminescent Mycena fungi, firefly transformation, breeze cadence, and filmic grading.
- * - Exposes both preset transitions (`TIME_PRESETS`, `lerpTimeState`) and continuous 24h
- *   evaluation (`evaluateTimeOfDay(hour24)`) ready for future real-time clock synchronization.
+ * 5-preset + continuous 24h atmospheric time-of-day model.
+ * `noon` acts as the calibrated daylight reference; dawn/dusk/night/midnight cohesively shift
+ * light angle, mist, starlight, bioluminescence, wind cadence, and filmic grading.
+ * Uses a one-way Sun <-> Moon celestial relay so light shafts never sweep backward across the sky.
  */
 
 function makeState(cfg) {
@@ -99,7 +94,7 @@ export const TIME_PRESETS = {
     vignetteMin: 0.78
   }),
 
-  // 正午 (12:30): 100% LOCKED TO GEMINI.md ART BASELINE!
+  // Noon (12:30): neutral emerald-and-warm-gold daylight reference anchor
   noon: makeState({
     key: 'noon',
     celestial: 'sun',
@@ -270,7 +265,7 @@ export const TIME_PRESETS = {
 
 const CHRONO_KEYS = ['midnight', 'dawn', 'noon', 'dusk', 'night'];
 
-// Strict one-way celestial handover hours (Sun sets right -> Blue Hour -> Moon rises left, and vice versa!)
+// One-way celestial handover hours: outgoing body sets/fades right, incoming body rises left
 const SUNRISE_HANDOVER_H = 5.25; // 05:15
 const SUNSET_HANDOVER_H = 19.35; // 19:21
 
@@ -310,8 +305,8 @@ function sampleArcDirection(stops, hVal, outVec) {
 }
 
 /**
- * Computes strictly monotonic LEFT -> ZENITH -> RIGHT direction & smooth horizon fade-in/out
- * for whichever celestial body (Sun by day, Moon by night) holds the sky at `hour24`.
+ * Evaluates monotonic left -> zenith -> right light direction and horizon fade so the active
+ * celestial body (sun by day, moon by night) never reverses direction during transitions.
  */
 function sampleCelestialRelay(hour24, outDir) {
   const h = ((hour24 % 24) + 24) % 24;
@@ -425,8 +420,8 @@ export function lerpTimeState(out, a, b, t, { relayCrossCelestial = true } = {})
   const isRelay = relayCrossCelestial && a.celestial && b.celestial && a.celestial !== b.celestial;
 
   if (isRelay) {
-    // Sun <-> Moon manual preset relay: outgoing body continues setting/fading to 0 at k=0.5,
-    // then incoming body rises fresh on the left and blooms in smoothly — NEVER sweeps backwards!
+    // Cross-celestial preset transition: outgoing body sets and fades out by midpoint,
+    // then incoming body rises fresh from the left instead of sweeping backward overhead.
     if (k < 0.5) {
       const p = k * 2.0; // 0 -> 1
       const fade = 1.0 - THREE.MathUtils.smoothstep(p, 0.0, 1.0);
@@ -544,16 +539,16 @@ export function evaluateTimeOfDay(hour24, out = cloneTimeState(TIME_PRESETS.noon
 
   const rawT = THREE.MathUtils.clamp(rel / Math.max(0.001, span), 0, 1);
   const smoothT = THREE.MathUtils.smoothstep(rawT, 0, 1);
-  // Mostly linear for uniform time progression with gentle C1 corner softening across keyframes
+  // Mostly linear progression with light C1 corner softening so continuous time flow feels steady
   const t = THREE.MathUtils.lerp(rawT, smoothT, 0.3);
   lerpTimeState(out, prev, next, t, { relayCrossCelestial: false });
 
-  // Override celestial direction, beam intensity & light color with strict one-way Sun <-> Moon relay!
+  // Override light vector & intensity with the monotonic Sun <-> Moon relay to avoid reverse shadow sweeps
   const relay = sampleCelestialRelay(h, out.sunDir);
   out.celestial = relay.celestial;
   out.celestialPresence = relay.presence;
 
-  // Keep beam & directional light color faithful to whichever celestial body is active
+  // Keep directional light and shaft tint tied to the active celestial body during twilight handover
   if (relay.celestial === 'sun') {
     if (h >= TIME_PRESETS.dusk.hour) {
       out.sunColor.copy(TIME_PRESETS.dusk.sunColor);

@@ -1,19 +1,14 @@
 import * as THREE from 'three';
 
 /**
- * Unified Primordial Forest Breeze Field (Shared CPU + GLSL math).
- *
- * Designed for a tranquil, poetic woodland cadence ("偏幽静微风"):
- * - ~65% serene forest hush with delicate living breath
- * - ~35% soft traveling gust wave sweeping diagonally across the clearing
- *   (from upper-left canopy down-right across the two ancient logs & valley hollow)
- * - Scales smoothly from 0% (stillness) to 100% (default tranquil breeze) up to 220% (lively wind)
+ * Shared CPU + GLSL traveling forest breeze field.
+ * High-power sine waves create a mostly tranquil hush punctuated by passing gusts
+ * so leaves, foliage sway, dappled shadows, beams, spores, and stereo wind audio stay in lockstep.
  */
 export const WIND_DIR = new THREE.Vector2(0.88, 0.47).normalize();
 
 /**
- * Exact CPU mirror of `sampleForestGust` in GLSL so falling leaves, resting-leaf lift-offs,
- * foliage vertex sway, canopy dappled shadows, Tyndall beams, and spores move as one world.
+ * CPU mirror of `WIND_GLSL_HELPERS` (keep math identical so CPU physics & GPU shaders stay synced).
  */
 export function sampleWindGust(worldX, worldZ, time, windIntensity = 1.0) {
   if (windIntensity <= 0.0001) return 0.0;

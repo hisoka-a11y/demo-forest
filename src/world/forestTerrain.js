@@ -3,8 +3,8 @@ import { createRng, range, fbm2D, fbm3D } from '../utils/noise.js';
 import { createPixelForestMaterial } from '../art/forestMaterial.js';
 
 /**
- * Deterministic terrain elevation function shared between the ground mesh,
- * boulders, ferns, and background primordial trees so everything roots cleanly.
+ * Deterministic elevation field shared by terrain, boulders, ferns, and background trunks
+ * so all grounded flora and props root cleanly without per-object raycasts at build time.
  */
 export function getForestGroundHeight(x, z) {
   // Shallow mossy valley hollow running beneath the crossing fallen logs
@@ -48,8 +48,8 @@ export function createForestTerrain(textures) {
     const y = getForestGroundHeight(x, z);
     pos.setY(i, y);
 
-    // Rich painter-ly terrain tinting:
-    // Warm sunlit chartreuse-moss pool in the lower-right hollow beneath Tree B's arch (matching bg-02!)
+    // Vertex color contrast: brighter sunlit moss pool in the lower-right hollow under the arch,
+    // deeper shadow beneath the lower log so the foreground trunk silhouette separates cleanly.
     const gladeSun = Math.exp(-Math.pow((x - 4.6) / 4.2, 2) - Math.pow((z - 0.8) / 3.4, 2));
     const midMoss = fbm2D(x * 0.16 + 1.5, z * 0.16 + 8.8, 3);
     // Deep mossy shadow right under the lower fallen log
@@ -93,7 +93,7 @@ export function createForestTerrain(textures) {
     z *= disp * 1.1;
     rPos.setXYZ(i, x, y, z);
 
-    // Calm mossy top cap, cool damp slate-teal rock underside (recedes behind hero logs)
+    // Cool damp undersides and muted mossy caps keep boulders subordinate to the hero logs
     const top = THREE.MathUtils.clamp((y + 0.15) * 1.6, 0, 1);
     const cr = THREE.MathUtils.lerp(0.24, 0.46, top);
     const cg = THREE.MathUtils.lerp(0.32, 0.64, top);

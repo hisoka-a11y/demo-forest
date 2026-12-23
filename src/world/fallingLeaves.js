@@ -36,18 +36,10 @@ const ATLAS_TILES = [
 ];
 
 /**
- * Poetic, restrained Primordial Forest Falling Leaves System ("偏幽静微风 · 三五落叶"):
- *
- * Rendered inside `worldScene` so every leaf inherits:
- * - Crisp NearestFilter pixel silhouettes + Bayer cel-shading
- * - Real backlit golden illumination when gliding through Tyndall sunbeam pools
- * - Authentic depth-of-field bokeh (dreamy foreground bokeh, razor-sharp focal pixels, misty far drift)
- *
- * Two complementary layers:
- * 1. Airborne drifting leaves (~26 spread across 3 depth bands -> ~4-7 visible at once in frame)
- *    with aerodynamic pendulum-glide motion, gust-coupled buoyancy, and gentle touchdown rest.
- * 2. Curated resting leaves (~38) tucked naturally into moss cradles & bark pockets on the two
- *    ancient logs, with subtle gust trembling and rare poetic lift-offs into the canyon breeze.
+ * Restrained falling and settled woodland leaves rendered inside `worldScene` so leaves inherit
+ * the pixel grid, Bayer cel shading, sunlit translucency, and depth-of-field bokeh naturally.
+ * Combines sparse airborne leaves across three depth bands with log-settled leaves that tremble
+ * in place and occasionally lift off during passing gusts.
  */
 export function createFallingLeaves(textures, fallenTrees) {
   const group = new THREE.Group();
@@ -57,8 +49,7 @@ export function createFallingLeaves(textures, fallenTrees) {
   const airborneBaseGeo = buildCurvedLeafGeo(0.44, 0.54);
   const restingBaseGeo = buildCurvedLeafGeo(0.38, 0.46);
 
-  // World-space pixel-art leaf material with strong sunbeam translucency (no shader vertex sway;
-  // aerodynamics are driven directly per-leaf by the unified wind field!)
+  // Keep shader vertex wind at 0 because leaf aerodynamics are integrated per-instance on CPU.
   const leafMat = createPixelForestMaterial({
     map: textures.fallenLeafAtlas,
     color: '#ffffff',
@@ -113,7 +104,7 @@ export function createFallingLeaves(textures, fallenTrees) {
       z = range(rng, -2.8, 4.6);
       yTop = range(rng, 9.6, 13.8);
     } else if (band === 'foreground') {
-      // Ultra-sparse delicate framing leaves strictly near outer left/right edges (never blocking hero logs!)
+    // Keep foreground bokeh leaves near outer horizontal margins so they frame without blocking hero logs
       const side = rng() > 0.5 ? 1 : -1;
       x = side * range(rng, 7.2, 11.2);
       z = range(rng, 6.2, 9.8);
@@ -483,7 +474,7 @@ export function createFallingLeaves(textures, fallenTrees) {
   update(0.016, 0, 1.0);
 
   function setNightFactor(nightFactor = 0.0) {
-    // Restrained daytime glow (relying on sunlit subsurface scatter) so shaded leaves never read like orange lanterns
+    // Keep emissive very low (relying on sunlit subsurface scatter) so shaded leaves never glow like embers.
     leafMat.emissiveIntensity = THREE.MathUtils.lerp(0.05, 0.02, THREE.MathUtils.clamp(nightFactor, 0, 1));
   }
 

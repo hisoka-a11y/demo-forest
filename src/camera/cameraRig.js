@@ -5,9 +5,8 @@ import { forestUniforms } from '../art/forestMaterial.js';
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 /**
- * Free-camera diorama rig owning OrbitControls, smooth one-shot preset fly-ins
- * (including on-demand focus onto Lucas without sticky tracking), subtle close-up
- * foliage occluder fade, arrow-key panning, and dynamic DOF auto-focus.
+ * Strictly free diorama camera rig (OrbitControls + one-shot preset fly-ins + dynamic DOF auto-focus).
+ * Deliberately avoids sticky follow-cam tracking so miniature framing stays under user control.
  */
 export function createCameraRig({
   camera,
@@ -89,7 +88,7 @@ export function createCameraRig({
   }
 
   function update(dt, { panKeysDown, pipeline } = {}) {
-    // 1. One-shot smooth preset fly-in transition (leaves camera 100% free once settled)
+    // 1. One-shot preset fly-in (tracks dynamic target only while flying in, then stays free)
     if (activeTransition) {
       if ((activePreset === 'lucas' || activePreset === 'portrait') && getFollowTarget) {
         getFollowTarget(_followTarget);
@@ -105,7 +104,7 @@ export function createCameraRig({
       if (t >= 1) activeTransition = null;
     }
 
-    // 2. Subtle Bayer dither fade ONLY when camera is zoomed in close to Lucas
+    // 2. Dither-fade intervening foliage only during close-up protagonist presets so wide shots stay intact
     if (getFollowTarget) {
       getFollowTarget(_followTarget);
       const camDistToLucas = camera.position.distanceTo(_followTarget);

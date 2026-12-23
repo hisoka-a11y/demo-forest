@@ -1,32 +1,16 @@
 import * as THREE from 'three';
 
 /**
- * Multi-Pass HD-2D / 3D Pixel-Art Optical Rendering Pipeline:
+ * Hybrid-resolution HD-2D optical rendering pipeline.
+ * Separates the world onto a crisp integer-step low-res NearestFilter pixel grid while layering
+ * smooth high-res atmosphere and half-res bokeh optics for sharp-focus vs. soft-bokeh contrast:
  *
- * Pass 1 (pixelTarget):
- *   Low-resolution NearestFilter HDR scene + DepthTexture.
- *   Gives authentic razor-sharp 3D pixel-art geometry & cel-dithered textures.
- *
- * Pass 2 (bloom pyramid):
- *   Extracts bright sunlit foliage highlights (HDR > threshold) & runs wide
- *   separable Gaussian bloom for dreamy sunlit glow around the hero sprouts.
- *
- * Pass 3 (overlayTarget):
- *   High-resolution volumetric Tyndall sunbeams + depth-aware bokeh forest spores,
- *   depth-occluded against Pass 1's DepthTexture.
- *
- * Pass 3.5 (dofTarget, half-resolution):
- *   True Depth + Tilt-Shift Macro Vogel-Disc Bokeh DOF gather (6 foreground-bleed probes +
- *   28-tap golden-angle disc) evaluated at half physical resolution (~4x less fill-rate
- *   bandwidth with zero visual loss since bokeh is inherently smooth low-frequency optics).
- *
- * Pass 4 (compositePass -> screen):
- *   Full-resolution exact-pixel assembly:
- *   - Keeps the focal plane (the two fallen ancient trees & Lucas) 100% razor-sharp pixels
- *     with full-resolution depth silhouette creases & zero background bleed!
- *   - Blends seamlessly into the silky half-res optical bokeh on out-of-focus regions and
- *     near-foreground overlays.
- *   - Composites Bloom + Tyndall Sunbeams + Bokeh Spores + ACES Filmic forest grading + exact sRGB OETF.
+ * - Pass 1 (`pixelTarget`): low-res HDR scene + DepthTexture.
+ * - Pass 2 (`bloomTargetA/B`): half-pixel-grid separable Gaussian bloom on sunlit HDR peaks.
+ * - Pass 3 (`overlayTarget`): high-res Tyndall shafts + bokeh spores, depth-occluded against Pass 1.
+ * - Pass 3.5 (`dofTarget`): half-res Vogel-disc DOF gather (~4x lower fill rate; bokeh is low-frequency).
+ * - Pass 4 (`compositeScene`): full-res assembly combining exact integer pixel grid, 1px directional
+ *   edge craft on in-focus hero forms, half-res bokeh, bloom, overlay, ACES grading, and sRGB OETF.
  */
 export class PixelDofPipeline {
   constructor(
@@ -116,30 +100,28 @@ export class PixelDofPipeline {
         return (2.0 * uCameraNear * uCameraFar) / (uCameraFar + uCameraNear - zNdc * (uCameraFar - uCameraNear));
       }
 
-      // Signed Circle-of-Confusion: negative = near foreground, 0 = razor-sharp focal plane, positive = far forest
+      // Signed CoC: negative = near foreground (allowed to bleed over focal silhouettes),
+      // 0 = crisp focal plane, positive = far background (clamped against bleeding onto focal edges).
       float computeSignedCoC(float linearZ, vec2 uv) {
         float halfBand = uFocusRange * 0.52;
         float diff = linearZ - uFocusDistance;
         float depthCoC = 0.0;
 
         if (diff < -halfBand) {
-          // Near foreground mosses & overhanging tree branches blur smoothly into creamy macro bokeh
           float nearT = (-diff - halfBand) / max(1.0, uFocusDistance * 0.32);
-          // In close-up macro view (focusDistance < 6m), cap extreme foreground smear so nearby moss stays readable
+          // Dampen foreground smear at macro focus distances so nearby moss stays legible.
           float closeCap = mix(0.62, 1.0, smoothstep(2.4, 7.5, uFocusDistance));
           depthCoC = -clamp(nearT, 0.0, closeCap);
         } else if (diff > halfBand) {
-          // Distant primordial forest sea dissolves into dreamy deep bokeh
           float farT = (diff - halfBand) / max(2.0, uFocusRange * 2.1);
           depthCoC = clamp(farT, 0.0, 1.0);
         }
 
-        // Subtle Tilt-Shift miniature lens assist near extreme top/bottom of frame
+        // Miniature tilt-shift assist near top/bottom edges while protecting the center focal band.
         float vDist = abs(uv.y - 0.50);
         float tiltMask = smoothstep(0.23, 0.50, vDist) * uTiltStrength;
         if (abs(depthCoC) < tiltMask) {
           float signHint = diff < 0.0 ? -1.0 : 1.0;
-          // Protect the crisp focal fallen ancient trees in the center focal band
           float heroProtect = smoothstep(0.0, halfBand * 0.8, abs(diff));
           depthCoC = mix(depthCoC, signHint * tiltMask, heroProtect * 0.85);
         }
@@ -249,7 +231,7 @@ export class PixelDofPipeline {
           float maxRadius = 0.022;
           vec2 aspectScale = vec2(1.0 / aspect, 1.0);
 
-          // 6 fast probes for near-foreground bokeh bleeding softly over crisp focal trees
+          // Probe neighborhood for near-foreground occluders that should bleed softly over sharp subjects
           float nearBleedCoC = 0.0;
           for (int p = 0; p < 6; p++) {
             float a = float(p) * 1.0471975;
@@ -286,10 +268,10 @@ export class PixelDofPipeline {
 
               float w = 1.0;
               if (sZ > centerZ + 0.65) {
-                // Prevent blurry far background from bleeding halos onto sharp foreground edges!
+                // Suppress far-background samples from bleeding bright halos onto crisp foreground edges
                 w = smoothstep(0.0, 0.25, centerCoC) * clamp(sCoC / max(0.05, gatherCoC), 0.0, 1.0);
               } else if (sZ < centerZ - 0.65) {
-                // Allow blurry near foreground branches/ferns to bleed softly over sharper hero trees!
+                // Let out-of-focus foreground boughs bleed naturally across sharper behind-planes
                 w = smoothstep(0.04, 0.35, -sSigned) * 1.15;
               } else {
                 w = clamp(sCoC / max(0.05, gatherCoC), 0.25, 1.0);
@@ -392,7 +374,7 @@ export class PixelDofPipeline {
         }
 
         void main() {
-          // Exact integer-multiple pixel mapping: every pixelTarget texel occupies exactly uPixelStep x uPixelStep physical pixels
+          // Pad UV mapping to exact integer multiples of uPixelStep so no pixel column/row stretches unevenly
           vec2 gridSize = uPixelRes * uPixelStep;
           vec2 pad = (gridSize - uResolution) * 0.5;
           vec2 pixelUv = clamp((gl_FragCoord.xy + pad) / gridSize, 0.0005, 0.9995);
@@ -401,10 +383,10 @@ export class PixelDofPipeline {
           float centerZ = linearizeDepth(texture2D(tSceneDepth, pixelUv).r);
           float centerCoC = abs(computeSignedCoC(centerZ, pixelUv));
 
-          // Dual-channel 1px pixel-art edge craft on sharp in-focus hero elements (t3ssel8r):
-          //   1. Distance-adaptive dark contact crease where a deeper surface tucks behind a closer object
-          //   2. Sun-directional 1px convex crest micro-highlight strictly on sunlit ridges & overhangs
-          //      (never brightens dark shadowed log bellies, dark boulders, or Lucas's pure-black eyes!)
+          // Zero-extra-pass 1px pixel-art edge craft evaluated only on sharp in-focus pixels:
+          // 1) Distance-adaptive dark contact crease where a surface tucks behind a closer object
+          // 2) Sun-directional convex crest micro-highlight, gated by luminance so deep shadows
+          //    and pure-black protagonist eyes stay untouched
           if (centerCoC < 0.25 && uEdgeStrength > 0.001) {
             vec2 pxStep = 1.0 / uPixelRes;
             float zR = linearizeDepth(texture2D(tSceneDepth, pixelUv + vec2(pxStep.x, 0.0)).r);
@@ -413,13 +395,11 @@ export class PixelDofPipeline {
             float zD = linearizeDepth(texture2D(tSceneDepth, pixelUv - vec2(0.0, pxStep.y)).r);
             float sharpFactor = 1.0 - smoothstep(0.0, 0.25, centerCoC);
 
-            // Channel 1: Restrained contact crease on far edge tucked behind closer object
             float minN = min(min(zR, zU), min(zL, zD));
             float creaseThresh = mix(0.14, 0.45, smoothstep(4.0, 22.0, centerZ));
             float crease = smoothstep(creaseThresh, creaseThresh * 4.2, centerZ - minN);
             sharpCol *= 1.0 - crease * uEdgeStrength * 0.72 * sharpFactor;
 
-            // Channel 2: Sun-directional 1px convex micro-highlight (silhouettes + sharp internal ridges)
             float dR = zR - centerZ;
             float dL = zL - centerZ;
             float dU = zU - centerZ;
@@ -430,7 +410,7 @@ export class PixelDofPipeline {
             float rimThresh = mix(0.20, 0.62, smoothstep(4.0, 22.0, centerZ));
             float sunSilhouette = smoothstep(rimThresh, rimThresh * 3.6, sunJumpX + sunJumpY);
 
-            // 1px perspective-invariant internal convex ridge curvature (0 on flat planes & gentle rock bevels)
+            // Perspective-invariant 1px ridge curvature; requires both neighbors deeper to ignore flat slopes
             float pxWorld = max(0.008, centerZ * 0.0022);
             float cap = pxWorld * 6.0;
             float cX = (clamp(dL, -cap, cap) + clamp(dR, -cap, cap)) * 0.5 / pxWorld;
@@ -440,19 +420,16 @@ export class PixelDofPipeline {
             float convexRidge = smoothstep(0.62, 2.0, max(ridgeX, ridgeY));
 
             float pxLuma = dot(sharpCol, vec3(0.2126, 0.7152, 0.0722));
-            // Keep deep shadows, dark valley boulders & Lucas's pitch-black eyes 100% untouched
             float litProtect = smoothstep(0.045, 0.20, pxLuma);
             float convexHighlight = max(sunSilhouette * 0.92, convexRidge * 0.68) * litProtect * uCelestialPresence;
             vec3 edgeLift = sharpCol * (0.55 + uEdgeHighlightTint * 0.52);
             sharpCol += edgeLift * convexHighlight * uEdgeStrength * 0.85 * sharpFactor;
           }
 
-          // Recombine razor-sharp full-res focal pixels with silky half-res Vogel-Disc bokeh
+          // Recombine full-res sharp focal pixels with half-res bokeh (using full-res centerCoC avoids far halo leaks)
           vec3 finalScene = sharpCol;
           if (uDofStrength > 0.01) {
             vec4 dofSample = texture2D(tDof, pixelUv);
-            // Full-res centerCoC guarantees zero far-bokeh bleed onto sharp silhouettes,
-            // while dofSample.a preserves creamy near-foreground bokeh bleeding over hero logs!
             float gatherCoC = max(centerCoC, dofSample.a);
             if (gatherCoC > 0.018) {
               float blendT = smoothstep(0.018, 0.14, gatherCoC);
@@ -497,7 +474,7 @@ export class PixelDofPipeline {
     const drawW = Math.floor(this.width * this.dpr);
     const drawH = Math.floor(this.height * this.dpr);
 
-    // Compute exact integer-step low-res pixel grid (eliminates uneven pixel column/row widths!)
+    // Integer pixelStep avoids fractional-pixel column/row shimmer on high-DPR displays
     const pixelStep = Math.max(1, Math.round(this.pixelScale * this.dpr));
     const pw = Math.max(160, Math.ceil(drawW / pixelStep));
     const ph = Math.max(100, Math.ceil(drawH / pixelStep));
@@ -518,14 +495,13 @@ export class PixelDofPipeline {
     this.bloomTargetA.setSize(bw, bh);
     this.bloomTargetB.setSize(bw, bh);
 
-    // High-res overlay buffer matching the exact pixel-grid aspect for zero-drift depth occlusion
+    // Match overlay & DOF buffer aspect to the padded pixel grid so depth-buffer occlusion never drifts
     const gridW = pw * pixelStep;
     const gridH = ph * pixelStep;
     const ow = Math.max(320, Math.round(gridW * this.overlayScale));
     const oh = Math.max(200, Math.round(gridH * this.overlayScale));
     this.overlayTarget.setSize(ow, oh);
 
-    // Half-res optical bokeh buffer (exact grid aspect, ~4x lower fill-rate with identical silky bokeh)
     const dw = Math.max(240, Math.round(gridW * this.dofScale));
     const dh = Math.max(150, Math.round(gridH * this.dofScale));
     this.dofTarget.setSize(dw, dh);

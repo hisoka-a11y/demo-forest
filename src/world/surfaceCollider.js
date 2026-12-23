@@ -121,9 +121,9 @@ function buildBVHFromCollector(collector) {
 }
 
 /**
- * Builds a fast world-space `MeshBVH` surface collision proxy covering all walkable
- * forest surfaces (fallen trunks, moss mantles, exposed roots, forest floor, mossy boulders,
- * and shelf fungi) while deliberately excluding thin vegetation (ferns, vines, splinters).
+ * Bakes static solid world geometry into a world-space `MeshBVH` collision proxy for surface
+ * crawling and ballistic jump sweeps, excluding non-solid flora (ferns, vines, splinters) so
+ * locomotion never snags on foliage cards.
  */
 export function createForestSurfaceCollider({
   fallenTrees,

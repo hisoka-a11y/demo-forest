@@ -247,7 +247,7 @@ export function bindForestHud({
   syncBgm(settings.get('bgmPercent'));
   syncAmbience(settings.get('ambiencePercent'));
 
-  // --- Bind user DOM interactions (blur buttons after click so Space/WASD always reach the canvas) ---
+  // Blur HUD buttons after click so Space/WASD always route to the canvas instead of re-triggering focused controls.
   presetBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       onSelectPreset(btn.dataset.preset);

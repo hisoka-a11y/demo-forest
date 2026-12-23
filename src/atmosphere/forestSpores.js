@@ -3,13 +3,9 @@ import { createRng, range } from '../utils/noise.js';
 import { WIND_DIR, WIND_GLSL_HELPERS } from './windField.js';
 
 /**
- * Daytime floating forest light dust / sunlit pollen spores.
- *
- * Features optical depth-of-field bokeh sizing:
- * - Spores in the focal plane (hovering over the two fallen ancient trees)
- *   render as crisp tiny golden sparkling motes.
- * - Spores closer to the camera (foreground) or farther back (background)
- *   naturally bloom into dreamy translucent golden bokeh circles!
+ * Depth-aware overlay particles transitioning from subtle daytime pollen dust to warm nocturnal
+ * fireflies. In-focus motes render as crisp pixel-like squares while out-of-focus particles expand
+ * into soft circular bokeh; cyan hues are omitted here to reserve that channel for lunar moths.
  */
 export function createForestSpores({ count = 420 } = {}) {
   const rng = createRng(6190);
@@ -58,7 +54,7 @@ export function createForestSpores({ count = 420 } = {}) {
     phases[i * 3 + 1] = range(rng, 0.35, 1.15); // drift speed
     phases[i * 3 + 2] = range(rng, 0.4, 1.3);   // twinkle speed
 
-    // Mostly warm sunlit gold/lime pollen, ~8% subtle dew-cyan flecks
+    // Keep daytime motes within warm gold/pearl tones (cyan is reserved for interactive lunar moths)
     const colIdx = rng() < 0.08 ? 4 : Math.floor(rng() * 4);
     const c = palette[colIdx];
     colors[i * 3] = c.r;
@@ -224,7 +220,7 @@ export function createForestSpores({ count = 420 } = {}) {
         float rCircle = length(c) * 2.0;
         float rSquare = max(abs(c.x), abs(c.y)) * 2.0;
         float blurT = clamp(vBlur * 1.15, 0.0, 1.0);
-        // In-focus motes read as crisp pixel-art squares/diamonds; out-of-focus dissolve into circular bokeh orbs!
+        // Morph from crisp pixel-grid squares in focus to soft circular bokeh discs out of focus
         float rMetric = mix(mix(rSquare, rCircle, 0.25), rCircle, smoothstep(0.08, 0.45, blurT));
         if (rMetric > 1.0) discard;
 
@@ -232,7 +228,7 @@ export function createForestSpores({ count = 420 } = {}) {
         float bokehDisc = pow(smoothstep(1.0, 0.18, rCircle), 1.35) * 0.85;
         float shape = mix(crispPixel, bokehDisc, blurT);
 
-        // Conserve luminous energy; keep daytime in-focus dust motes whisper-soft so they never steal focus from Lucas
+        // Keep daytime in-focus motes understated so airborne leaves and focal silhouettes stay uncluttered
         float baseEnergy = mix(0.56, 0.92, uNightFactor);
         float energy = mix(baseEnergy, 0.22, clamp(vBlur, 0.0, 1.0));
         float alpha = shape * energy * vTwinkle * occ;

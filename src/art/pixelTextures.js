@@ -2,9 +2,9 @@ import { createRng, range, fbm2D, ridged2D, noise2D } from '../utils/noise.js';
 import { makePixelCanvas, toPixelTexture, createPaletteMapper } from './pixelCanvas.js';
 
 /**
- * Tileable ancient furrowed bark texture (warm burnt-umber/sienna plates + cool deep crevices + mossy seams).
- * Uses deliberate 2-4px pixel-art clusters and subtle cool shadow hue-shifting instead of chaotic 1px noise,
- * with unified ~48-56 px/m texel density matching hero foliage and Lucas.
+ * Tileable bark texture built on a 4D torus for seamless wrap.
+ * Quantizes sampling to 2px plate clusters with cool-to-warm hue shift so ridges read as
+ * cohesive pixel chunks rather than high-frequency noise.
  */
 function generateBarkTexture() {
   const w = 128;
@@ -13,7 +13,7 @@ function generateBarkTexture() {
   const img = ctx.createImageData(w, h);
   const data = img.data;
 
-  // 6-step hue-shifted palette: cool espresso-plum crevices -> rich warm burnt-umber -> sunlit amber plates
+  // Hue-shifted ramp: cool espresso-plum crevices -> warm burnt-umber -> sunlit amber plates
   const barkPalette = createPaletteMapper([
     '#1d1314',
     '#341e19',
@@ -24,7 +24,6 @@ function generateBarkTexture() {
   ]);
   const mossPalette = createPaletteMapper(['#1b3826', '#336231', '#5a8f3a']);
 
-  // Quantize domain lightly to 2px plate-cluster rhythm along bark grain so ridges read as crisp pixel chunks
   for (let y = 0; y < h; y++) {
     const qy = (y & ~1) + 0.5;
     const v = qy / h;
@@ -36,25 +35,21 @@ function generateBarkTexture() {
       const bx = Math.cos(v * Math.PI * 2);
       const by = Math.sin(v * Math.PI * 2);
 
-      // Broad elongated bark plates running along trunk axis u with gnarled bends
       const warp = fbm2D(ax * 1.45 + 3.1, ay * 1.45 + bx * 0.85, 3) * 0.34;
       const plate = ridged2D(
         bx * 3.1 + warp * 2.1 + 5.0,
         by * 3.1 + ax * 1.05 + ay * 1.05 + 2.3,
         3
       );
-      // Clean vertical plate cracks + subtle horizontal bark-scale breaks (zero chaotic 1px static)
       const fissure = ridged2D(bx * 5.2 + 11.2, by * 5.2 + ax * 1.5, 2);
       const crossBreak = noise2D(ax * 4.2 + bx * 1.5 + 8.1, ay * 4.2 + by * 1.5 + 2.7);
       const plateBevel = ((y & 1) === 0 ? 0.032 : -0.024) * (plate > 0.42 ? 1.0 : 0.35);
 
-      // Chunky sunlit bark plates separated by deep crisp fissures
       let val = plate * 0.68 + crossBreak * 0.16 - Math.pow(1.0 - fissure, 2.8) * 0.52 + plateBevel;
-      // Gentle ordered 2x2 pixel-art cluster transition
       const bayer = (((x & 1) ^ (y & 1)) ? 0.022 : -0.022);
       val = Math.max(0, Math.min(0.99, val + bayer));
 
-      // Cohesive mossy pockets tucked strictly inside deep shaded crevices
+      // Restrict moss flecks to shaded fissures so sunlit bark plates stay warm and unobstructed
       const mossMask = fbm2D(bx * 1.9 + 17.0, ax * 1.9 + by * 1.3 + 8.0, 3);
       let rgb;
       if (mossMask > 0.68 && val < 0.40) {
@@ -71,7 +66,7 @@ function generateBarkTexture() {
     }
   }
   ctx.putImageData(img, 0, 0);
-  // Balanced repeat matches fallen-log UV ratio (3.8 * 3.0 / 26m ≈ 56 px/m, 2.6 / 7.2m ≈ 46 px/m)
+  // Repeat ratio balances texel density across trunk length vs circumference so grain is not stretched
   return toPixelTexture(canvas, { repeatX: 3.0, repeatY: 2.6, mipmap: true });
 }
 
@@ -125,7 +120,8 @@ function generateMossTexture() {
 }
 
 /**
- * Forest floor mossy earth & leaf litter texture (crisp painterly clusters + cool deep humus shadows)
+ * Lower-contrast, cooler-hue forest floor texture acting as a quiet visual backdrop
+ * so sunlit fallen logs, ferns, and protagonist silhouettes separate cleanly.
  */
 function generateForestFloorTexture() {
   const w = 128;
@@ -134,7 +130,6 @@ function generateForestFloorTexture() {
   const img = ctx.createImageData(w, h);
   const data = img.data;
 
-  // Restrained, cool-shifted quiet woodland floor palette ("visual silence sea" letting hero logs pop)
   const mossPal = createPaletteMapper(['#0f211c', '#183024', '#24442b', '#365c32', '#4c733a', '#688c46']);
   const earthPal = createPaletteMapper(['#111216', '#1b1a1c', '#292420', '#3b3026']);
 
@@ -151,7 +146,7 @@ function generateForestFloorTexture() {
 
       const patch = fbm2D(ax * 1.85 + 2.0, by * 1.85 + ay * 1.25 + 5.0, 3);
       const cluster = ridged2D(ax * 3.6 + 6.4, by * 3.6 + bx * 2.2 + 1.8, 2);
-      // Organic cluster micro-variation (quantized to 2x2 texels, avoiding repeating 2x2 checkerboard tiles)
+      // Use organic cluster variation instead of fixed 2x2 dithering to avoid tiled screen-door patterns
       const tuft = fbm2D(ax * 6.8 + bx * 2.4 + 11.2, by * 6.8 + ay * 2.1 + 3.7, 2);
       const t = patch * 0.6 + cluster * 0.28 + tuft * 0.12;
       const rgb = patch > 0.35 ? mossPal(t) : earthPal(t * 1.12);
@@ -164,7 +159,6 @@ function generateForestFloorTexture() {
     }
   }
   ctx.putImageData(img, 0, 0);
-  // 28 repeats across 128m clearing -> 28 px/m crisp floor detail with mipmap anti-shimmer
   return toPixelTexture(canvas, { repeatX: 28, repeatY: 28, mipmap: true });
 }
 
@@ -408,10 +402,9 @@ function generateShelfFungusTexture() {
 }
 
 /**
- * High-craft tileable velvety pixel-art moss carpet texture.
- * Uses 4D-periodic domain-warped organic moss billows + directional heightfield slope shading
- * (zero geometric circle spots, zero baked checkerboard static) so broad emerald rest planes
- * stay calm and painterly at both overview and close-up macro range.
+ * Seamless velvety moss carpet texture for hero fallen logs.
+ * Uses 4D-torus domain-warped elevation + directional slope shading (avoiding stamped circles
+ * or baked checkerboard noise) so broad sunlit areas stay calm at both overview and close-up range.
  */
 function generateMossCarpetTexture() {
   const w = 128;
@@ -420,7 +413,6 @@ function generateMossCarpetTexture() {
   const img = ctx.createImageData(w, h);
   const data = img.data;
 
-  // 6-step hue-shifted moss ramp: cool deep pine-teal crevices -> lush woodland emerald -> sunlit yellow-green caps
   const palette = createPaletteMapper([
     '#142e23',
     '#1f472b',
@@ -430,7 +422,7 @@ function generateMossCarpetTexture() {
     '#aed859'
   ]);
 
-  // 1. Build 100% tileable organic domain-warped elevation field on 4D torus (broad pillows + feathered moss lobes)
+  // Balanced 4D torus projection keeps lobes isotropic in U/V instead of streaking vertically
   const heightField = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
     const v = (y + 0.5) / h;
@@ -441,22 +433,18 @@ function generateMossCarpetTexture() {
       const ax = Math.cos(u * Math.PI * 2);
       const ay = Math.sin(u * Math.PI * 2);
 
-      // Gentle organic warp breaks any grid regularity so moss pillows interlock naturally
       const wx = (fbm2D(ax * 1.35 + bx * 0.85 + 2.1, ay * 1.35 + by * 0.85 + 5.3, 3) - 0.5) * 1.1;
       const wy = (fbm2D(bx * 1.35 - ay * 0.85 + 8.7, by * 1.35 + ax * 0.85 + 1.4, 3) - 0.5) * 1.1;
 
-      // Broad calm emerald swells (balanced 4D torus projection -> 100% isotropic moss pillows)
       const macro = fbm2D(ax * 1.85 + bx * 1.25 + wx + 3.0, ay * 1.85 + by * 1.25 + wy + 7.5, 3);
-      // Medium interlocking botanical moss lobes (organic silhouettes, never circular bubbles or vertical stripes)
       const lobe = fbm2D(ax * 3.4 - by * 2.1 + wx * 0.6 + 11.4, ay * 3.4 + bx * 2.1 + wy * 0.6 + 4.2, 3);
-      // Subtle feathery edge tooth for crisp 1-texel hand-pixeled contour craft in close-up view
       const fuzz = ridged2D(ax * 5.8 + bx * 3.4 + 4.1, ay * 5.8 + by * 3.4 + 9.6, 2);
 
       heightField[y * w + x] = macro * 0.54 + lobe * 0.34 + fuzz * 0.12;
     }
   }
 
-  // 2. Shade organically from height + directional top-left pillow bevel (broad calm mid-tones, selective bright crowns)
+  // Shade via directional top-left height slope so moss cushions read with soft 3D volume
   for (let y = 0; y < h; y++) {
     const yUp = (y - 2 + h) % h;
     const yDn = (y + 2) % h;
@@ -466,12 +454,10 @@ function generateMossCarpetTexture() {
       const idx = y * w + x;
       const hC = heightField[idx];
 
-      // Directional slope: positive when pillow faces upper-left light, negative on lower-right tuck
       const slopeY = heightField[yDn * w + x] - heightField[yUp * w + x];
       const slopeX = heightField[y * w + xRt] - heightField[y * w + xLt];
       const bevel = (slopeY * 0.55 + slopeX * 0.45) * 0.96;
 
-      // Gently shape contrast around a calm mid-emerald plateau so sunlit crowns cluster naturally
       const shaped = Math.max(0, Math.min(0.99, (hC - 0.14) * 1.24 + bevel));
       const rgb = palette(shaped);
       const i = idx * 4;
@@ -482,7 +468,7 @@ function generateMossCarpetTexture() {
     }
   }
   ctx.putImageData(img, 0, 0);
-  // 1:1 isotropic texel density matching fallen-log dimensions (27.5m / 11.7 ≈ 2.35m/tile, 11.0m / 4.8 ≈ 2.29m/tile)
+  // Repeat ratio matches fallen-log length-to-circumference proportions (~1:1 world texel aspect)
   return toPixelTexture(canvas, { repeatX: 2.6, repeatY: 2.0, mipmap: true });
 }
 
@@ -798,9 +784,8 @@ function generateNestFernTexture() {
 }
 
 /**
- * Cascading Ribbon / Cliff Fern (32x72 organic pixel-art clustered hanging trails)
- * Uses asymmetric downward-drooping diamond/teardrop leaf clusters (Slynyrd directional clusters)
- * with generous negative space so strands never read as noisy static or a uniform bead curtain!
+ * Cascading ribbon fern texture using asymmetric drooping leaflet clusters and negative space
+ * so hanging strands stay legible at low pixel scale rather than reading as uniform noise.
  */
 function generateRibbonFernTexture() {
   const w = 32;
@@ -889,8 +874,8 @@ function generateRibbonFernTexture() {
 }
 
 /**
- * Sculpted concentric-ring woody bracket fungus top & creamy pore-rim texture (48x48 pixel art)
- * Note: bottom 4px strip (v -> 0) holds pure warm pale cream-ivory for the underside spore-pore face!
+ * Concentric-ring bracket fungus texture sharing one map for both cap and underside:
+ * upper rows map top growth rings (UV y 0.2..1.0), bottom strip holds cream spore pores (UV y 0..0.16).
  */
 function generateBracketFungusTexture() {
   const w = 48;
@@ -914,28 +899,26 @@ function generateBracketFungusTexture() {
   // Top concentric growth rings mapped across y = 0..38 (UV y = 0.2..1.0):
   // vRing = 0 at root attachment (y = 38), vRing = 1 at outer growing fan rim (y = 2)
   const pal = [
-    '#2a160c', // deep roasted espresso root core
-    '#432414', // dark mahogany band
-    '#5e341c', // chestnut ring
-    '#7c4825', // warm cinnamon ring
-    '#9e6132', // amber-ochre band
-    '#c48847', // sunlit golden-ochre ring
-    '#e4bf7c', // pale buff transition
-    '#f6ebca'  // fresh luminous cream-white growth edge!
+    '#2a160c',
+    '#432414',
+    '#5e341c',
+    '#7c4825',
+    '#9e6132',
+    '#c48847',
+    '#e4bf7c',
+    '#f6ebca' // luminous pale growing margin contrasting against dark bark flanks
   ];
 
   for (let y = 0; y <= 38; y++) {
     const r = 1.0 - y / 38.0; // 0 at root base -> 1 at outer fan rim
     for (let x = 0; x < w; x++) {
       const u = x / (w - 1);
-      // Concentric wavy growth bands + delicate radial fibrous wood-fungus streaks
       const radialFibers = (noise2D(u * 26.0, r * 4.5) - 0.5) * 0.14;
       const ringWave = Math.sin(r * Math.PI * 7.5 + (noise2D(u * 6.0, r * 3.0) - 0.5) * 0.8) * 0.15;
       const dither = ((x & 1) ^ (y & 1)) ? 0.025 : -0.025;
 
       let tone;
       if (r > 0.87) {
-        // Signature fresh creamy-ivory growing outer margin!
         tone = 0.88 + (r - 0.87) * 0.95 + radialFibers * 0.4;
       } else {
         tone = r * 0.82 + ringWave + radialFibers + dither + (rng() - 0.5) * 0.04;
@@ -1038,9 +1021,9 @@ function generateLianaBarkTexture() {
 }
 
 /**
- * 2x2 Crisp Pixel-Art Fallen Woodland Leaf Sprite Atlas (64x64, 4 handcrafted 32x32 tiles)
- * Faithful to the primordial forest palette: warm golden-ochre, tender olive-lime,
- * aged cinnamon-russet, and pale honey-sage (zero jarring neon autumn reds).
+ * 2x2 fallen woodland leaf atlas (ochre, olive-lime, cinnamon-russet, honey-sage).
+ * Keeps hues within the primordial forest palette and adds a 1px shadow rim so tumbling leaves
+ * stay readable against misty backgrounds at low pixel resolution.
  */
 function generateFallenLeafAtlasTexture() {
   const size = 64;

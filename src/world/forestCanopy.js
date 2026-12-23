@@ -21,8 +21,8 @@ function buildFernFrondGeo(length = 1.85, width = 0.96, arch = 0.45) {
     const vy = archY + cup;
     pos.setXYZ(i, x, vy, droopZ);
 
-    // Base-anchored upward dome normal (t3ssel8r ground-foliage grounding): blends whole
-    // ground fern rosette smoothly with the quiet forest floor without card-angle shimmer
+    // Base-anchored upward dome normal blends ground fern rosettes into the quiet forest floor
+    // without hard 3D-card shading flips across orbit angles.
     nTmp.set(x * 0.22, vy + length * 0.65, droopZ * 0.42).normalize();
     normals[i * 3] = nTmp.x;
     normals[i * 3 + 1] = nTmp.y;
@@ -179,7 +179,7 @@ export function createForestSkyDome() {
         col = mix(col, uSunColor * 1.25, sunGlow * 0.65);
         col += mix(vec3(1.15, 1.12, 0.85), uSunColor * 1.35, clamp(uStarStrength, 0.0, 1.0)) * sunCore * (0.7 - uStarStrength * 0.25);
 
-        // Crisp quantized pixel-art stars peeking through upper canopy openings at night & midnight
+        // Quantize stars onto a spherical angular grid so night stars read as crisp 1-pixel points.
         if (uStarStrength > 0.005 && d.y > -0.06) {
           float az = atan(d.x, d.z);
           float el = asin(clamp(d.y, -1.0, 1.0));
@@ -338,14 +338,14 @@ export function createForestCanopyAndFlora(textures) {
     buildGiantTreeTrunkGeo(26, 1.4, 8.3)
   ];
 
-  // Curated hero background giant trunks echoing bg-02's iconic towering backdrop
+  // Backdrop trunks framing the clearing depth and lateral silhouette edges
   const heroBackTrees = [
     { x: -14.0, z: -12.2, s: 1.28, v: 1, rot: 0.4 },
     { x: -8.0, z: -15.5, s: 1.08, v: 0, rot: 1.8 },
     { x: -1.4, z: -15.2, s: 1.48, v: 1, rot: 2.7 },
     { x: 5.8, z: -16.2, s: 1.22, v: 0, rot: 0.9 },
     { x: 13.8, z: -11.8, s: 1.35, v: 1, rot: 4.1 },
-    // Flanking primordial giants framing far left & far right edges (like the right border trunk in bg-02!)
+    // Flanking giants framing the far-left and far-right clearing borders
     { x: 16.8, z: -2.4, s: 1.26, v: 0, rot: 3.4 },
     { x: -17.4, z: -3.2, s: 1.32, v: 1, rot: 2.2 },
     { x: -18.8, z: 5.5, s: 1.12, v: 2, rot: 5.0 }
@@ -353,9 +353,8 @@ export function createForestCanopyAndFlora(textures) {
 
   const allTreeSpecs = [...heroBackTrees];
 
-  // Mid & Deep Forest Sea Rings:
-  // Dense cathedral forest behind & flanking the clearing; keep the front viewing amphitheater
-  // (z > 4 within radius < 39) wide open so NO giant trunk ever blocks the elevated camera presets!
+  // Keep the front viewing hemisphere open well behind the camera orbit radius so distant trunks
+  // frame the backdrop without obstructing elevated diorama camera presets.
   for (let i = 0; i < 68; i++) {
     const ang = (i / 68) * Math.PI * 2 + range(rng, -0.045, 0.045);
     const sinA = Math.sin(ang);
@@ -378,7 +377,7 @@ export function createForestCanopyAndFlora(textures) {
   for (let v = 0; v < trunkVariants.length; v++) {
     const subset = allTreeSpecs.filter((t) => t.v === v);
     const inst = new THREE.InstancedMesh(trunkVariants[v], giantBarkMat, subset.length);
-    // Distant cathedral trunks receive shadow/mist without polluting focal hero shadow map
+    // Distant trunks skip shadow casting to keep hero shadow map resolution focused on the clearing.
     inst.castShadow = false;
     inst.receiveShadow = true;
 
@@ -504,7 +503,7 @@ export function createForestCanopyAndFlora(textures) {
     }
   };
 
-  // A. Quiet mossy valley hollow underneath Tree B's arch (restrained pockets preserving dark negative space!)
+  // Sparse darker valley ferns preserve visual silence beneath the crossing logs so hero silhouettes pop.
   const gladeFerns = [
     [4.6, 1.4, 0.92],
     [7.8, 0.9, 1.08],
@@ -633,8 +632,7 @@ export function createForestCanopyAndFlora(textures) {
     4
   );
 
-  // Upper-right foreground overhanging canopy branch (shifted outside default overview frustum
-  // so it no longer blurs into a dark blot behind the top-right toolbar while still framing orbits)
+  // Placed outside the default overview top-right corner so HUD controls stay readable, while still framing orbit shots.
   addFramingBough(
     [
       new THREE.Vector3(18.0, 17.8, 14.4),

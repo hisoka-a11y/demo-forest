@@ -499,7 +499,7 @@ export function createLucasController(
       .copy(currentPos)
       .addScaledVector(currentUp, 0.5 * scale)
       .addScaledVector(currentForward, 0.55 * scale);
-    // Keep close-up lighting 100% pure; add a delicate warm sunbeam catch only in distant overview shots
+    // Close-ups stay purely scene-lit; add subtle warm catchlight only at overview distances so Lucas reads against moss.
     const farDayBoost = farFactor * (1.0 - nightFactor) * 0.36;
     nightReadabilityLight.color.setRGB(
       THREE.MathUtils.lerp(1.0, 0.78, nightFactor),
@@ -574,9 +574,8 @@ export function createLucasController(
   }
 
   /**
-   * Sweeps a true ballistic 3D parabola against the BVH surface collider (#46).
-   * - Automatically handles flat hops, uphill log climbs, downhill valley leaps,
-   *   boulder/fungus landings, and mid-air obstacle collisions with zero phasing.
+   * Sweeps a ballistic parabola against the BVH collider so hops, climbs, valley leaps, and
+   * overhead trunk deflections stay collision-safe without hardcoding specific log curves.
    */
   function sweepBallisticJump(power, pointPool, useEightFeet, outPose) {
     // Launch outward when perched on a steep vertical wall so Lucas springs cleanly off bark/rock
@@ -889,7 +888,7 @@ export function createLucasController(
     _camFlatFwd.crossVectors(WORLD_UP, _camRight).normalize();
     _camScreenUp.crossVectors(_camRight, _camDir).normalize();
 
-    // On vertical bark/boulder walls, blend W/S toward screen-up so W naturally climbs UP
+    // Blend W/S toward screen-up on steep bark/boulder walls so pressing W intuitively climbs upward.
     const steepness = 1.0 - THREE.MathUtils.clamp(Math.abs(currentUp.y), 0, 1);
     _camFwd.copy(_camFlatFwd).lerp(_camScreenUp, steepness * 0.85).normalize();
 
@@ -932,8 +931,8 @@ export function createLucasController(
    *  3. Convex edge wrap-around probe + short world-down step-down (clamps politely at steep cliff drops)
    */
   function probeNextSurfaceStep(moveDir, stepDist, outHit) {
-    // Advance strictly from logical `surfacePos` (never from visually-lerped `currentPos`!)
-    // so steady-state crawl speed stays 100% frame-rate independent across 60Hz/120Hz/240Hz displays.
+    // Advance from logical `surfacePos` (smoothing only visual `currentPos`) so crawl speed stays
+    // frame-rate independent and visual interpolation lag cannot shorten step reach.
     _candidatePos.copy(surfacePos).addScaledVector(moveDir, stepDist);
     if (!isInsideBounds(_candidatePos)) {
       _candidatePos.x = THREE.MathUtils.clamp(_candidatePos.x, bounds.minX, bounds.maxX);

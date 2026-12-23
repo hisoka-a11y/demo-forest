@@ -54,7 +54,7 @@ export function createTimeDirector({
   function applyState(elapsed = 0, musicBreath = 0) {
     const state = currentTimeState;
 
-    // 1. Directional sun/moon light + light-space shadow texel snapping + volumetric Tyndall beam angle
+    // 1. Snap shadow target to light-space texels to suppress shadow-edge swimming during continuous time flow
     forestUniforms.uSunDir.value.copy(state.sunDir);
     _lightRight.crossVectors(_worldUp, state.sunDir);
     if (_lightRight.lengthSq() < 1e-5) _lightRight.set(1, 0, 0);
@@ -207,7 +207,7 @@ export function createTimeDirector({
     }
   }
 
-  // Ensure initial frame strictly matches default preset
+  // Sync initial frame before first render so shader uniforms match the starting preset
   emitClock();
   applyState(0, 0);
 

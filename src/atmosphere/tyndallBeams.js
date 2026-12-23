@@ -2,12 +2,9 @@ import * as THREE from 'three';
 import { WIND_DIR, WIND_GLSL_HELPERS } from './windField.js';
 
 /**
- * Volumetric animated golden Tyndall sunbeams slanting diagonally through the
- * primordial forest canopy.
- *
- * Combines tapered volumetric light cones with crossed multi-ray sunlit curtains
- * so slanted golden shafts remain crisp, luminous, and smoothly volumetric from
- * every camera orbit angle, gently swaying as overhead canopy foliage shifts.
+ * High-resolution volumetric Tyndall light shafts rendered in the overlay pass and soft-occluded
+ * against Pass 1's depth buffer. Pairs an outer cone with crossed internal ribbons so shafts stay
+ * dimensional from every camera orbit angle without hard geometry clipping against logs.
  */
 export function createTyndallBeams({ sunDir }) {
   const group = new THREE.Group();
@@ -27,7 +24,7 @@ export function createTyndallBeams({ sunDir }) {
     uCameraFar: { value: 130.0 }
   };
 
-  // Sunbeams descend opposite to sunDir (updated dynamically as time-of-day moves sun/moon!)
+  // Light rays descend opposite to sunDir; updated as the celestial arc advances.
   const rayDownDir = sunDir.clone().negate().normalize();
   const downAxis = new THREE.Vector3(0, -1, 0);
   const beamNodes = [];
@@ -122,7 +119,7 @@ export function createTyndallBeams({ sunDir }) {
           float rawSceneDepth = texture2D(uSceneDepth, screenUv).r;
           float sceneLinearZ = linearizeDepth(rawSceneDepth, uCameraNear, uCameraFar);
 
-          // Soft volumetric occlusion & smooth blending where sunbeam kisses mossy logs/ground
+          // Soft depth-buffer feathering avoids harsh intersection seams where shafts meet logs/ground.
           float depthDiff = sceneLinearZ - vViewDepth;
           float softOcc = smoothstep(-0.35, 3.0, depthDiff);
           if (softOcc <= 0.001) discard;
@@ -172,12 +169,11 @@ export function createTyndallBeams({ sunDir }) {
   }) {
     const beamContainer = new THREE.Group();
 
-    // 1. Volumetric tapered outer cone
+    // Outer volumetric cone + two orthogonal ribbons prevent edge-on vanishing while orbiting.
     const coneGeo = new THREE.CylinderGeometry(topRadius, bottomRadius, length, 24, 10, true);
     const coneMat = createShaftMaterial({ opacity: opacity * 0.72, phase, stripeFreq, isRibbon: false, coolMix });
     beamContainer.add(new THREE.Mesh(coneGeo, coneMat));
 
-    // 2. Two crossed slanted multi-ray light ribbons for unmistakable golden god-ray streaks!
     const ribbonW = (topRadius + bottomRadius) * 1.05;
     const ribbonGeo = new THREE.PlaneGeometry(ribbonW, length, 4, 10);
     const ribMatA = createShaftMaterial({ opacity: opacity * 0.92, phase: phase + 0.8, stripeFreq: stripeFreq * 0.85, isRibbon: true, coolMix });
@@ -204,7 +200,8 @@ export function createTyndallBeams({ sunDir }) {
     }
   }
 
-  // 1. PRIMARY HERO SUNBEAM: bathes the expanded sunlit sprout sanctuary atop Upper Colossal Log (Tree B)
+  // Hero focal shafts aimed at Upper Log perch, Lower Log terrace, and valley hollow;
+  // backdrop shafts add depth parallax between distant giant trunks.
   addSunbeam({
     landingPoint: new THREE.Vector3(0.9, 4.65, -0.85),
     length: 35,
@@ -215,7 +212,6 @@ export function createTyndallBeams({ sunDir }) {
     stripeFreq: 3.0
   });
 
-  // 2. SECONDARY HERO SUNBEAM: slices onto the expanded sunlit terrace of Lower Colossal Log (Tree A left-mid)
   addSunbeam({
     landingPoint: new THREE.Vector3(-5.2, 2.25, 3.2),
     length: 33,
@@ -226,7 +222,6 @@ export function createTyndallBeams({ sunDir }) {
     stripeFreq: 2.8
   });
 
-  // 3. VALLEY HOLLOW SUNBEAM: pours through the arch onto the glowing sunlit mossy glade below-right
   addSunbeam({
     landingPoint: new THREE.Vector3(5.0, -1.6, 0.8),
     length: 35,
@@ -237,7 +232,6 @@ export function createTyndallBeams({ sunDir }) {
     stripeFreq: 3.2
   });
 
-  // 4. PRIMORDIAL BACKDROP SHAFTS: slanting dramatically between the distant misty giant tree trunks!
   addSunbeam({
     landingPoint: new THREE.Vector3(-8.8, 1.6, -10.5),
     length: 40,

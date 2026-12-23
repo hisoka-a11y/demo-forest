@@ -1,6 +1,6 @@
 /**
- * Render quality presets.
- * Default stays locked to 'ultra' to strictly preserve the GEMINI.md Art Baseline.
+ * Opt-in render quality tiers trading fill-rate and shadow resolution for mobile/low-end budgets.
+ * Startup defaults to 'ultra' to prioritize visual fidelity over automatic frame-rate degradation.
  */
 export const QUALITY_TIERS = Object.freeze({
   ultra: Object.freeze({
@@ -27,8 +27,8 @@ export const QUALITY_TIERS = Object.freeze({
 });
 
 /**
- * Single source of truth for runtime optics, wind, time-flow, audio, quality, and entity UI settings.
- * Systems subscribe to individual keys rather than UI controls mutating Three.js uniforms directly.
+ * Central reactive store for runtime optics, audio, time-of-day, and entity UI state.
+ * Subsystems subscribe by key instead of letting DOM handlers mutate Three.js internals directly.
  */
 export const DEFAULT_SETTINGS = Object.freeze({
   qualityTier: 'ultra',

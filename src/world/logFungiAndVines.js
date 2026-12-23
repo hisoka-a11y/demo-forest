@@ -233,7 +233,7 @@ function buildTwistedLianaGeometry(curve, baseRadius = 0.075, tubularSegs = 40, 
 
       positions.push(P.x + dir.x * r, P.y + dir.y * r, P.z + dir.z * r);
       normals.push(dir.x, dir.y, dir.z);
-      // Note: uv.x strictly 0..1 along length so catenary wind pins both ends cleanly!
+      // Pin uv.x to 0..1 along length to match forestMaterial's both-ends-pinned catenary wind mode.
       uvs.push(t, v);
 
       const shade = 0.65 + (dir.y * 0.5 + 0.5) * 0.35;
@@ -314,7 +314,7 @@ function buildAerialRootGeo(length = 2.4, topRadius = 0.028, seed = 1.0) {
       const theta = v * Math.PI * 2;
       dir.set(0, 0, 0).addScaledVector(N, Math.cos(theta)).addScaledVector(B, Math.sin(theta)).normalize();
       positions.push(P.x + dir.x * r, P.y + dir.y * r, P.z + dir.z * r);
-      // uv.y = 1 at top anchor, 0 at dangling tip -> matches windAxis: 'down'!
+      // Map uv.y = 1 at top anchor down to 0 at dangling tip to match windAxis: 'down'.
       uvs.push(v, 1.0 - t);
       const tipLight = 0.55 + t * 0.45;
       colors.push(tipLight * 0.72, tipLight * 0.76, tipLight * 0.48);
@@ -342,11 +342,10 @@ function buildAerialRootGeo(length = 2.4, topRadius = 0.028, seed = 1.0) {
 }
 
 /**
- * Crafts the shaded-bark fungal & hanging ancient liana layer:
- *   1. Sculpted 3D concentric-ring Woody Bracket Fungi in shingled staircase clusters (5 shaded bark spots)
- *   2. 2 hidden micro-surprise clusters of tiny translucent woodland Umbrella Mushrooms (Mycena)
- *   3. Twisted woody hanging lianas wrapping cleanly around the upper trunk + sparse heart-leaf sprigs
- *   4. Ultra-slender backlit aerial root tendrils swaying gently in the golden Tyndall shafts
+ * Shaded-bark fungal and hanging-vine layer following natural epiphytic light logic:
+ * - Horizontal (gravitropic) concentric-ring bracket fungi strictly on shaded bare bark flanks
+ * - Crevice-tucked miniature umbrella mushrooms (Mycena) with subtle nocturnal bioluminescence
+ * - Trunk-wrapping woody catenary lianas with sparse heart-leaf sprigs and aerial root tendrils
  */
 export function createLogFungiAndVines(textures, fallenTrees) {
   const group = new THREE.Group();
@@ -464,10 +463,9 @@ export function createLogFungiAndVines(textures, fallenTrees) {
       const theta = thetaCenter + (frac - 0.5) * 0.34 + range(rng, -0.06, 0.06);
       const s = getPoint(logId, t, theta);
 
-      // Anchor slightly embedded inside bark so there is zero gap at the fungus root!
+      // Inset slightly into bark so shelf roots never float; orient horizontally (gravitropic).
       const pos = s.barkPos.clone().addScaledVector(s.normal, -0.04);
 
-      // Strictly gravitropic (level horizontal balcony!) facing horizontally outward from the bark!
       const horizOut = new THREE.Vector3(s.normal.x, 0, s.normal.z);
       if (horizOut.lengthSq() < 0.001) horizOut.set(0, 0, 1);
       horizOut.normalize();
@@ -487,16 +485,11 @@ export function createLogFungiAndVines(textures, fallenTrees) {
     }
   }
 
-  // Strictly on shaded bare ancient bark flanks & undersides (never on sunlit moss tops!):
-  // #1 Upper Log center-right shaded flank (clearly admired in "2 古树微距" & "1 经典俯视"!)
+  // Shaded bare bark flanks only (leaves sunlit moss tops clean for visual hierarchy)
   addBracketStaircase({ logId: 'upper', tCenter: 0.575, thetaCenter: -0.18, tiers: 7, baseScale: 1.12 });
-  // #2 Upper Log raw bare bark flank near the broken right crown
   addBracketStaircase({ logId: 'upper', tCenter: 0.825, thetaCenter: -0.12, tiers: 6, baseScale: 1.04 });
-  // #3 Upper Log shaded left-mid flank near the crossing arch
   addBracketStaircase({ logId: 'upper', tCenter: 0.31, thetaCenter: -0.22, tiers: 5, baseScale: 0.92 });
-  // #4 Lower Log dramatic bare reddish-brown bark gap (shaded lower flank)
   addBracketStaircase({ logId: 'lower', tCenter: 0.435, thetaCenter: -0.14, tiers: 6, baseScale: 1.05 });
-  // #5 Lower Log lower-right damp flank sloping into the ravine
   addBracketStaircase({ logId: 'lower', tCenter: 0.725, thetaCenter: -0.08, tiers: 5, baseScale: 0.95 });
 
   const bracketGeo = buildBracketFungusGeo(0.46);
@@ -512,9 +505,7 @@ export function createLogFungiAndVines(textures, fallenTrees) {
   group.add(bracketInst);
   group.userData.bracketInst = bracketInst;
 
-  // =========================================================================
-  // 3. TWO HIDDEN MICRO-SURPRISE MINI UMBRELLA MUSHROOM CLUSTERS (MYCENA)
-  // =========================================================================
+  // Crevice-tucked miniature umbrella mushroom clusters (Mycena)
   const umbrellaEntries = [];
 
   function addMiniUmbrellaCluster({ logId, tCenter, thetaCenter, count = 7, baseScale = 1.0 }) {
@@ -540,11 +531,9 @@ export function createLogFungiAndVines(textures, fallenTrees) {
     }
   }
 
-  // Surprise #1: tucked right beneath the dark underside crevice below Cluster #1 on Upper Log!
+  // Tucked into damp underside bark crevices so daylight stays restrained and night glow accents shaded arches
   addMiniUmbrellaCluster({ logId: 'upper', tCenter: 0.59, thetaCenter: -0.46, count: 7, baseScale: 1.02 });
-  // Surprise #2: tucked deeper inside the damp shaded underside root nook of Lower Log!
   addMiniUmbrellaCluster({ logId: 'lower', tCenter: 0.395, thetaCenter: -0.56, count: 6, baseScale: 0.96 });
-  // Surprise #3: tiny hidden twilight cluster nestled beneath Upper Log's right arch below Cluster #2!
   addMiniUmbrellaCluster({ logId: 'upper', tCenter: 0.805, thetaCenter: -0.42, count: 5, baseScale: 0.9 });
 
   const umbrellaGeo = buildUmbrellaMushroomGeo(0.42, 0.165);
@@ -558,8 +547,8 @@ export function createLogFungiAndVines(textures, fallenTrees) {
   if (umbrellaInst.instanceColor) umbrellaInst.instanceColor.needsUpdate = true;
   group.add(umbrellaInst);
 
-  // Localized bioluminescent PointLights at the 3 Mycena crevices (completely off by day,
-  // casting soft moon-ivory/pale-jade pools onto nearby damp bark at night so vivid cyan stays exclusive to Lunar Moths!)
+  // Nocturnal Mycena point lights stay pale moon-ivory/celadon (off by day) so saturated cyan
+  // remains an exclusive visual channel for interactive Lunar Moths.
   const fungiGlowSpots = [
     { pt: getPoint('upper', 0.59, -0.46), baseInt: 2.5, radius: 6.0, phase: 0.2 },
     { pt: getPoint('lower', 0.395, -0.56), baseInt: 2.1, radius: 5.2, phase: 2.1 },
@@ -682,7 +671,7 @@ export function createLogFungiAndVines(textures, fallenTrees) {
     return curve;
   }
 
-  // 1. Primary Wide Right-Arch Hanging Liana (iconic bg-02 right-arch sweeping loop!)
+  // Primary sweeping right-arch hanging liana framing the open hollow beneath Upper Log
   const mainRightLiana = addWrappingArchLiana({
     t1: 0.615,
     t2: 0.865,
@@ -749,8 +738,7 @@ export function createLogFungiAndVines(textures, fallenTrees) {
   // 5. DELICATE BACKLIT AERIAL ROOT TENDRILS (SLENDER RAINFOREST FILAMENTS)
   // =========================================================================
   const rootAnchors = [
-    // Hanging gracefully beneath Upper Log's high right canyon arch into sunlit air
-    // Radii >= 0.048 ensure continuous crisp pixel-art strands without sub-pixel dashed breaks
+    // Keep tendril radii thick enough for the low-res pixel grid so strands stay continuous rather than breaking into dashed dots
     { pos: getPoint('upper', 0.655, -Math.PI * 0.45).barkPos, len: 2.85, rad: 0.056 },
     { pos: getPoint('upper', 0.685, -Math.PI * 0.52).barkPos, len: 2.15, rad: 0.05 },
     { pos: getPoint('upper', 0.735, -Math.PI * 0.42).barkPos, len: 3.35, rad: 0.058 },

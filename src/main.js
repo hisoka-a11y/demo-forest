@@ -254,7 +254,7 @@ function bootstrapForest() {
   settings.subscribe('ambiencePercent', (v) => forestAudio.setAmbienceVolume(v / 100));
 
   function onLucasMoveStart() {
-    // Keep camera 100% free — never hijack scenic/manual framing when moving Lucas
+    // Keep diorama camera free; movement never hijacks manual or scenic framing.
     hud?.markLucasDiscovered();
   }
 
@@ -423,7 +423,7 @@ function bootstrapForest() {
   startLoop();
 }
 
-// Yield 1 paint frame so the atmospheric loading curtain renders cleanly before procedural world synthesis
+// Yield one paint frame so the loading curtain renders before synchronous procedural asset generation runs.
 requestAnimationFrame(() => {
   bootstrapForest();
 });

@@ -105,20 +105,11 @@ function smoothstep(edge0, edge1, x) {
 }
 
 /**
- * Ori-inspired Primordial Forest Soundscape Engine:
- *
- * 1. Sweeping orchestral BGM (`The_Ancient_Canopy.mp3`) processed with:
- *    - Gentle dynamics leveling so climaxes feel lush rather than harsh
- *    - Acoustic Depth-of-Field (camera zoom/preset shapes warmth, presence, and forest reverb)
- *    - Time-of-Day moonlit tonal softening at night
- *    - Breathing-Gap Loop (6.5-9.5s natural forest silence between track cycles)
- * 2. Procedural Living Forest Ambience (100% Web Audio, zero external files):
- *    - Dual-layer Canopy Swell + Stereo-Panning Leaf Rustle bound directly to `windField`
- *    - Subtle moss-hollow air bed
- *    - Restrained distant valley bird calls by day / dawn / dusk
- *    - Delicate stereo bell-crickets / tree-crickets at night & midnight
- * 3. Glacial Orchestral Energy Envelope (`musicBreath`, 2.4s-3.6s time constants):
- *    - Smoothly drives gentle +5%-14% atmospheric glow swells with zero strobing or flicker.
+ * Layered Web Audio forest soundscape blending orchestral BGM with procedural ambience:
+ * - Acoustic depth-of-field (camera zoom shapes lowpass warmth and reverb send)
+ * - Silent breathing gaps between BGM loops so music weaves into ambience instead of looping endlessly
+ * - Wind-field-coupled stereo canopy/leaf rustle + day/night wildlife (birds vs. crickets)
+ * - Ultra-slow `musicBreath` envelope driving subtle atmospheric swells without rhythmic strobing
  */
 export function createForestAudio({
   bgmUrl = './audio/the-ancient-canopy.mp3',
@@ -224,7 +215,7 @@ export function createForestAudio({
     bgmFadeGain.gain.cancelScheduledValues(now);
     bgmFadeGain.gain.setValueAtTime(Math.max(0.0001, bgmFadeGain.gain.value), now);
 
-    // Must be called synchronously inside user click for iOS Safari / mobile WebView unlock!
+    // Trigger play() synchronously inside the user gesture to satisfy iOS Safari / mobile WebView autoplay locks.
     const playPromise = bgmAudio.play();
     const scheduleFade = () => {
       if (!enabled || !ctx) return;
@@ -289,7 +280,7 @@ export function createForestAudio({
 
     const bgmSource = ctx.createMediaElementSource(bgmAudio);
 
-    // Subtle highpass clears sub-70Hz mud so deep forest canopy wind breathes cleanly underneath
+    // Highpass clears sub-bass rumble so procedural deep canopy wind retains headroom underneath BGM.
     const bgmSubClean = ctx.createBiquadFilter();
     bgmSubClean.type = 'highpass';
     bgmSubClean.frequency.value = 68;
@@ -322,7 +313,7 @@ export function createForestAudio({
     bgmReverbSend = ctx.createGain();
     bgmReverbSend.gain.value = 0.14;
 
-    // Slow analyser tapped post-fader so muted/gap state cleanly relaxes breathing to 0
+    // Tap analyser post-fader so muted or breathing-gap states naturally relax visual swells back to zero.
     bgmAnalyser = ctx.createAnalyser();
     bgmAnalyser.fftSize = 512;
     bgmAnalyser.smoothingTimeConstant = 0.94;
@@ -829,8 +820,7 @@ export function createForestAudio({
         rawWarmEnergy = clamp01((sum / count) * 1.85 * normByVol);
       }
 
-      // Two-stage ultra-slow smoothing: 0.85s pre-filter -> 2.4s attack / 3.6s release!
-      // Completely eliminates percussion beats & creates a cinematic orchestral sigh.
+      // Two-stage slow smoothing filters out percussion transients so light shafts breathe rather than strobe.
       const kFast = 1 - Math.exp(-dt / 0.85);
       fastEnv += (rawWarmEnergy - fastEnv) * kFast;
 

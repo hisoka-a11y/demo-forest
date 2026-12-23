@@ -14,8 +14,8 @@ export function toPixelTexture(canvas, { repeatX = 1, repeatY = 1, clamp = false
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.magFilter = THREE.NearestFilter;
-  // Selective mipmaps on opaque tileable environment textures prevent distant shimmering
-  // while magFilter=NearestFilter preserves 100% razor-sharp pixels in focus & close-ups.
+  // Enable mipmaps selectively on opaque tileable surfaces to reduce distant aliasing while
+  // magFilter=NearestFilter keeps in-focus pixels crisp; avoid on alpha-cutout sprites to prevent fringe thinning.
   tex.minFilter = mipmap ? THREE.NearestMipmapLinearFilter : THREE.NearestFilter;
   tex.generateMipmaps = mipmap;
   tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;

@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { WIND_DIR, WIND_GLSL_HELPERS } from '../atmosphere/windField.js';
 
 /**
- * Shared live uniforms updated every frame so every pixel-art forest material
- * stays synchronized on wind sway, animated dappled canopy sunlight, and mist.
+ * Shared per-frame uniforms keeping wind sway, canopy dapple, mist, and time-of-day
+ * lighting synchronized across all forest materials without per-mesh updates.
  */
 export const forestUniforms = {
   uTime: { value: 0 },
@@ -54,13 +54,10 @@ export function setForestHeroPools(pools = []) {
 }
 
 /**
- * Creates a Three.js MeshLambertMaterial customized via onBeforeCompile for:
- * 1. Hand-pixeled cel-shading bands with 4x4 Bayer ordered dithering
- * 2. Animated dappled sunlight filtering down through overhead primordial canopy (wind-coupled)
- * 3. Subtle warm rim & foliage subsurface translucency
- * 4. Multi-tone vertical + sun-scattered primordial forest mist
- * 5. World-space traveling-gust vertex wind sway (foliage, ferns, hanging vines, aerial roots)
- * 6. Optional near-camera dither fade & instanced sprite-atlas UV sub-tiles
+ * Extends MeshLambertMaterial with the core HD-2D forest look:
+ * - Terminator-compressed Bayer cel shading & albedo-invariant shadow hue anchoring
+ * - Wind-coupled dappled canopy lighting and multi-tone vertical mist
+ * - World-space traveling-gust vertex sway, foliage dome normals, and dithered fades
  */
 export function createPixelForestMaterial({
   map = null,
@@ -96,7 +93,7 @@ export function createPixelForestMaterial({
 
   const useAtlas = uvAtlasScale < 0.999;
 
-  // Cache key only depends on compile-time GLSL switches (all numeric params are runtime uniforms)
+  // Key only on compile-time GLSL branches so materials with different numeric uniforms share programs.
   mat.customProgramCacheKey = () =>
     `pixel-forest-v4-${mossEdgeCutout ? 'me1' : 'me0'}-${foliageDome ? 'fd1' : 'fd0'}-${useAtlas ? 'at1' : 'at0'}`;
 
@@ -175,7 +172,7 @@ export function createPixelForestMaterial({
           float phase = wBase.x * 0.42 + wBase.z * 0.35 + wBase.y * 0.24;
 
           if (uWindMode > 1.5) {
-            // Heavy twisted woody lianas: pinned cleanly at both ends (uv.x = 0 and 1), dignified slow sway
+            // Catenary lianas: sin(pi * uv.x) pins both trunk-wrapped ends while allowing mid-span sway.
             float span = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
             float weight = span * span;
             float slowWave = sin(uTime * uWindSpeed * 0.62 + phase);
@@ -184,7 +181,7 @@ export function createPixelForestMaterial({
             vec2 xzDisp = (uWindDir * push + windPerp * cross) * uWindStrength * weight;
             forestWindDisp = vec3(xzDisp.x, 0.0, xzDisp.y);
           } else if (uWindMode > 0.5) {
-            // Hanging ribbon ferns, aerial roots & trailing vines: traveling S-wave down the hanging strand
+            // Hanging strands: top-anchored (uv.y=1) with phase lag down the strand for traveling S-waves.
             float hangT = clamp(1.0 - uv.y, 0.0, 1.0);
             float weight = pow(hangT, 1.6);
             float strandPhase = uTime * uWindSpeed * 1.18 + phase - hangT * 2.55;
@@ -195,7 +192,7 @@ export function createPixelForestMaterial({
             float liftY = min(0.14, abs(push) * 0.11 * uWindStrength * weight);
             forestWindDisp = vec3(xzDisp.x, liftY, xzDisp.y);
           } else {
-            // Arching ferns, nest rosettes & canopy foliage: directional lean + nodding droop + feathery tip flutter
+            // Upright fronds/canopy: base-anchored (uv.y=0) with slight Y droop during lean to preserve arc length.
             float riseT = clamp(uv.y, 0.0, 1.0);
             float weight = pow(riseT, 1.85);
             float swayWave = sin(uTime * uWindSpeed * 1.08 + phase);
@@ -285,11 +282,11 @@ export function createPixelForestMaterial({
         }
 
         float canopyDapple(vec3 wp, float t) {
-          // Project world position along sun direction onto canopy shadow plane
+          // Project onto an overhead canopy plane along sunDir so ground shadows match light angle.
           vec2 proj = wp.xz - wp.y * (uSunDir.xz / max(0.25, uSunDir.y));
           float gust = sampleForestGust(proj, t, uWindDir, uWindIntensity);
 
-          // Tranquil breathing drift during hush + coherent canopy shadow shift during passing breeze!
+          // Combine slow ambient drift with gust-coupled shift so dappled light moves with wind waves.
           float driftAmp = 0.16 + gust * 0.48;
           vec2 gustPush = uWindDir * (gust * 0.52);
           float shimmer = sin(t * 1.45 + proj.x * 0.58 - proj.y * 0.42) * gust * 0.16;
@@ -297,7 +294,7 @@ export function createPixelForestMaterial({
           float swayZ = cos(t * 0.35 + proj.x * 0.11) * driftAmp + gustPush.y - shimmer * 0.7;
           vec2 p = proj + vec2(swayX, swayZ);
 
-          // Level-configured hero sunbeam light pools over fallen logs & forest hollow
+          // Hero light pools guarantee focal clearings stay illuminated despite procedural canopy shadows.
           float heroBoost = 0.0;
           for (int i = 0; i < 3; i++) {
             vec2 dPool = wp.xz - uHeroPoolPos[i];
@@ -315,7 +312,7 @@ export function createPixelForestMaterial({
         '#include <alphatest_fragment>',
         `#include <alphatest_fragment>
         if (uMossEdgeCutout > 0.5 && vMossEdge < 0.96) {
-          // Organic world-locked pixel-art ragged creeping moss border into bark fissures (zero camera-pan swimming)
+          // Quantize cutout noise & Bayer matrix in world space so ragged moss borders never swim on camera pan.
           vec3 mp = floor(vForestWorldPos * 12.0);
           float microHash = fract(sin(dot(mp, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
           float wave = sin(vForestWorldPos.x * 4.8 + vForestWorldPos.y * 4.2) * cos(vForestWorldPos.z * 5.1 - vForestWorldPos.x * 2.9) * 0.5 + 0.5;
@@ -355,8 +352,8 @@ export function createPixelForestMaterial({
         ${
           foliageDome
             ? `#ifdef DOUBLE_SIDED
-          // Base-anchored foliage dome mode: preserve unified upward-outward rosette normals
-          // on both faces of thin translucent fronds instead of flipping backfaces upside-down!
+          // Cancel Three.js's automatic backface normal inversion so thin curved fronds share one
+          // continuous radial dome normal across both sides instead of snapping into hard 3D-card seams.
           normal *= faceDirection;
           nonPerturbedNormal = normal;
         #endif`
@@ -369,9 +366,8 @@ export function createPixelForestMaterial({
         float dotNL = saturate( rawNL );
         float dapple = mix(1.0, canopyDapple(vForestWorldPos, uTime), uDappleStrength * uCelestialPresence);
         float rawLit = dotNL * dapple;
-        // Terminator Compression (Arne): concentrate cel-band transitions & Bayer dither tightly
-        // along the light-shadow turning edge (0.14..0.48), leaving broad, calm painterly planes
-        // across both shadowed undersides and sunlit faces.
+        // Terminator compression: concentrate cel bands and Bayer dither along the light-shadow turning
+        // edge while dampening dither on sunlit plateaus so broad surfaces stay calm rather than noisy.
         float termDitherMask = mix(0.42, 1.0, 1.0 - smoothstep(0.44, 0.68, rawLit));
         float dither = (bayer4x4(gl_FragCoord.xy) - 0.5) * (0.28 / max(2.0, uCelSteps)) * termDitherMask;
         float litVal = saturate(rawLit + dither);
@@ -381,7 +377,7 @@ export function createPixelForestMaterial({
         float celIdx = floor(bandCoord * uCelSteps + 0.16) / uCelSteps;
         float celNL = pow(saturate(celIdx), 1.15);
         dotNL = mix(rawLit, celNL, 0.80);
-        // Warm translucent leaf scatter when backlit or sun-grazed
+        // Backlit foliage translucency keeps thin leaves luminous against canopy light.
         if (uSubsurface > 0.001) {
           float backLit = saturate(dot(-geometryNormal, directLight.direction) * 0.55 + 0.45);
           dotNL += backLit * uSubsurface * dapple * 0.52;
@@ -389,7 +385,7 @@ export function createPixelForestMaterial({
       )
       .replace(
         'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;',
-        `// Warm sun-kissed top-edge pixel rim on moss & bark
+        `// Top-biased grazing rim adds crisp pixel-art crown separation without lighting undersides.
         vec3 viewW = normalize(cameraPosition - vForestWorldPos);
         vec3 facingNormal = normalize(vForestWorldNormal)${foliageDome ? '' : ' * (gl_FrontFacing ? 1.0 : -1.0)'};
         float rim = pow(1.0 - saturate(dot(facingNormal, viewW)), 2.8);
@@ -397,15 +393,15 @@ export function createPixelForestMaterial({
         float sunTop = saturate(dot(facingNormal, uSunDir) * 0.65 + 0.35) * topMask;
         vec3 warmRim = uRimColor * rim * sunTop * uRimStrength * uCelestialPresence;
 
-        // Subtle atmospheric forest-floor bounce on undersides so dark bark pixels stay legible
+        // Atmospheric floor bounce keeps dark log bellies legible instead of crushing to flat black.
         float sunFace = saturate(dot(facingNormal, uSunDir));
         float underMask = saturate(-facingNormal.y * 0.65 + 0.35) * (1.0 - sunFace * 0.75);
         vec3 bounceCol = mix(vec3(0.16, 0.22, 0.20), uFogLowColor * 0.92, 0.65);
         vec3 shadowTint = uShadowTint * (diffuseColor.rgb + bounceCol * underMask * 0.65);
 
-        // Cross-material Shared Shadow Anchor (Cure / 16-bit Masters):
-        // Divide out surface albedo so dark sunlit bark stays rich warm burnt-umber while true
-        // self-shadows & cast shadows converge chromatically toward the active atmospheric hue.
+        // Shared shadow hue anchor: divides out albedo so dark sunlit bark keeps its warm hue while
+        // genuine cast/self-shadows converge gently toward the atmospheric mist color. Blend weight
+        // stays conservative so low-sun dawn/dusk foliage retains chromatic richness rather than greying out.
         vec3 shadowBase = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + shadowTint;
         float diffuseLum = max(0.08, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
         float directIrrad = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / diffuseLum;

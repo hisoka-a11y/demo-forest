@@ -3,17 +3,15 @@ import { createRng, range, fbm2D, fbm3D, ridged2D } from '../utils/noise.js';
 import { createPixelForestMaterial } from '../art/forestMaterial.js';
 
 /**
- * Shared exact radial & axial trunk surface displacement function so the
- * bark trunk mesh, continuous moss mantle, micro-tufts, and edge fringes
- * register to the exact same gnarled flutes & knots with millimeter precision.
- * Strictly periodic in theta (mod 2*PI) so the UV seam at theta=0/2*PI is 100% watertight.
+ * Shared radial & axial surface displacement used by both trunk geometry and moss mantle
+ * so bark and moss conform to identical flutes. Uses cos/sin(theta) to stay strictly periodic
+ * across the theta = 0 / 2*PI wrap seam.
  */
 function evalTrunkSurfaceOffset(t, theta, baseR, dirY, { fluteScale = 0.17, seedOffset = 0, hollowEnd = false } = {}) {
   const ct = Math.cos(theta);
   const st = Math.sin(theta);
   const twist = theta + t * 2.1 + seedOffset;
   const flute = ridged2D(Math.cos(twist) * 1.9 + seedOffset, Math.sin(twist) * 1.9 + t * 4.5, 3);
-  // Periodic 3D circular domain in (cos(theta), sin(theta)) -> zero seam discontinuity at theta = 0 / 2*PI!
   const burl = fbm3D(t * 7.5 + seedOffset, ct * 1.15 + 3.1, st * 1.15 + 5.7, 3);
   const rootFlare =
     Math.pow(Math.max(0, 1.0 - t * 4.5), 2.0) * (0.22 + 0.18 * Math.sin(theta * 5.0 + seedOffset));
@@ -56,10 +54,9 @@ function weldTubularSeamNormals(geo, tubularSegments, radialSegments) {
 }
 
 /**
- * Evaluates natural, organic MOTTLED moss coverage & thickness on an ancient fallen trunk.
- * Rather than wrapping the whole trunk like a uniform green sleeve, moss grows in irregular
- * mottled colonies, diagonal draped saddles, and tiny bark-crevice flecks — leaving ~55-65%
- * of the sculpted warm ancient bark proudly exposed (matching bg-02.jpeg!).
+ * Evaluates patchy moss coverage & thickness along a fallen trunk.
+ * Deliberately grows in irregular mottled colonies and diagonal saddles so large areas of warm
+ * bark remain exposed for visual contrast instead of wrapping logs in uniform green sleeves.
  */
 function evalMossGrowth(
   t,
@@ -83,7 +80,7 @@ function evalMossGrowth(
   const patchNoise = fbm2D(t * 11.2 + seedOffset * 2.1, ct * 2.5 + st * 2.5 + 8.4, 3);
   const fleckNoise = fbm2D(t * 21.0 + seedOffset * 0.9, ct * 4.8 + st * 4.8 + 1.9, 3);
 
-  // 1. Curated organic moss colony saddles with strongly fractured archipelago borders!
+  // 1. Irregular colony saddles broken up with multi-octave noise so patch borders stay organic
   let colonyMask = 0.0;
   let extraDrape = 0.0;
   for (const col of colonies) {
@@ -102,8 +99,7 @@ function evalMossGrowth(
     }
   }
 
-  // 2. Vertical drape profile: moss stays primarily along the upper ridge & sunlit shoulders,
-  //    dipping lower ONLY inside draping moss saddles so massive warm bark flanks stay boldly visible!
+  // 2. Keep moss concentrated on upper shoulders unless a saddle drapes down, preserving exposed bark flanks
   const baseDrape = 0.44 - extraDrape + (macroNoise - 0.5) * 0.58 + (patchNoise - 0.5) * 0.38;
   const heightMask = THREE.MathUtils.smoothstep(dirY, baseDrape - 0.18, baseDrape + 0.32);
 
@@ -292,10 +288,8 @@ function buildGnarledTrunkGeometry(
 }
 
 /**
- * LAYER 1: Builds ONE seamless, continuous, variable-thickness velvet moss mantle mesh
- * conformed tightly to the exact gnarled trunk geometry — zero discrete bread-roll seams!
- * Its outer skirt tapers smoothly down onto the bark and dissolves pixel-by-pixel via
- * `aMossEdge` ragged Bayer + noise cutout.
+ * Builds a single continuous variable-thickness moss mantle conformed to the trunk displacement field
+ * (avoids floating pillow seams). Outer margins thin down and dissolve pixel-by-pixel via `aMossEdge`.
  */
 function buildContinuousMossMantleGeometry(
   curve,
@@ -491,17 +485,15 @@ function sampleExactTrunkPoint(curve, radiusAt, t, theta, trunkOpts, mossConfig)
 }
 
 /**
- * Constructs ONLY the two colossal crossing fallen ancient trees + our new
- * 3-Layer Seamless Velvety Moss System (zero other plants on the logs while tuning moss!).
+ * Builds the two crossing hero fallen ancient trunks plus their conformed moss mantle and
+ * flush scalloped moss edge fringes. Epiphytic ferns, fungi, and vines attach via `sampleExactTrunkPoint`.
  */
 export function createFallenTrees(textures) {
   const group = new THREE.Group();
   group.name = 'HeroFallenAncientTrees';
   const rng = createRng(2026);
 
-  // =========================================================================
-  // 1. TWO COLOSSAL CROSSING FALLEN ANCIENT TITAN CURVES (ELEVATION DROP!)
-  // =========================================================================
+  // Two crossing fallen trunks angled at different heights to create a layered forest arch silhouette
   const upperCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-16.2, -0.35, -3.65),
     new THREE.Vector3(-9.2, 2.0, -2.45),
@@ -515,17 +507,16 @@ export function createFallenTrees(textures) {
     return 1.88 - t * 0.34 + flare + Math.sin(t * 9.0) * 0.07;
   };
   const upperTrunkOpts = { fluteScale: 0.17, seedOffset: 1.7, hollowEnd: true };
-  // Mottled organic moss colonies on Upper Titan (Tree B) — matching bg-02's patchy balance!
-  // Each entry: [centerT, halfWidth, strength, extraSideDrape, diagonalLean]
+  // Patchy colony saddles: [centerT, halfWidth, strength, extraSideDrape, diagonalLean]
   const upperMossConfig = {
     seedOffset: 1.7,
     sunCenterT: 0.52,
     sunSpread: 0.22,
     hollowEnd: true,
     colonies: [
-      [0.14, 0.085, 0.85, 0.14, 0.04],   // Small weathered mossy patch on far-left
-      [0.48, 0.155, 1.0, 0.3, -0.05],    // Hero sunlit central draped moss blanket
-      [0.75, 0.085, 0.92, 0.22, 0.06]    // Right-crest mossy patch before bare splintered wood end
+      [0.14, 0.085, 0.85, 0.14, 0.04],
+      [0.48, 0.155, 1.0, 0.3, -0.05],
+      [0.75, 0.085, 0.92, 0.22, 0.06]
     ]
   };
 
@@ -542,17 +533,16 @@ export function createFallenTrees(textures) {
     return 1.78 - t * 0.38 + flare + Math.cos(t * 7.5) * 0.06;
   };
   const lowerTrunkOpts = { fluteScale: 0.18, seedOffset: 6.2, hollowEnd: false };
-  // Mottled diagonal moss saddles on Lower Titan (Tree A) — alternating lush moss & bare golden-brown wood
-  // directly echoing the iconic striped bare-bark rhythm on the foreground log in bg-02.jpeg!
+  // Alternating diagonal moss saddles intentionally leave bare warm-bark intervals along the foreground log
   const lowerMossConfig = {
     seedOffset: 6.2,
     sunCenterT: 0.31,
     sunSpread: 0.21,
     hollowEnd: false,
     colonies: [
-      [0.26, 0.105, 0.98, 0.26, 0.055],  // Left-mid sunlit moss saddle (leaves far-left bark bare!)
-      [0.57, 0.11, 0.96, 0.32, -0.065],  // Mid-right diagonal draping moss saddle (with full bare bark gap at t=0.38..0.46!)
-      [0.86, 0.095, 0.84, 0.18, 0.04]    // Lower-right mossy patch (with second bare bark gap at t=0.69..0.77!)
+      [0.26, 0.105, 0.98, 0.26, 0.055],
+      [0.57, 0.11, 0.96, 0.32, -0.065],
+      [0.86, 0.095, 0.84, 0.18, 0.04]
     ]
   };
 
@@ -578,7 +568,7 @@ export function createFallenTrees(textures) {
     rimStrength: 0.04
   });
 
-  // Layer 1: Seamless Continuous Moss Mantle with organic pixel-dithered ragged edge!
+  // Continuous conformed moss mantle with world-locked pixel cutout along thinning edges
   const mossMantleMat = createPixelForestMaterial({
     map: textures.mossCarpet,
     color: '#ffffff',
@@ -590,7 +580,7 @@ export function createFallenTrees(textures) {
     subsurface: 0.22
   });
 
-  // Layer 2: Dense Fuzzy Pixel Moss Micro-Tufts breaking up silhouette into soft velvet!
+  // Retained for optional micro-tuft experiments; omitted by default to keep moss silhouettes calm
   const mossTuftMat = createPixelForestMaterial({
     map: textures.mossTuft,
     color: '#f2fce0',
@@ -604,7 +594,7 @@ export function createFallenTrees(textures) {
     rimStrength: 0.26
   });
 
-  // Layer 3: Scalloped Bark-Hugging Moss Edge Fringes softening the creeping border
+  // Scalloped bark-hugging edge lips softening the transition where moss patches meet bare bark
   const mossRuffleMat = createPixelForestMaterial({
     map: textures.mossEdgeRuffle,
     color: '#e8f7cc',
@@ -653,8 +643,8 @@ export function createFallenTrees(textures) {
   });
   group.add(new THREE.Mesh(hollowGeo, darkHollowMat));
 
-  // Chunky fractured wooden wedges projecting from Tree B's snapped upper-right end
-  // (6 varied thick wedges instead of 18 parallel spikes for crisp pixel-art silhouettes)
+  // Use a few chunky asymmetric wood wedges rather than many thin spikes so the snapped end
+  // reads cleanly on the low-res pixel grid without aliasing into noise.
   const endCenter = upperCurve.getPointAt(0.985);
   const endTan = upperCurve.getTangentAt(0.985).normalize();
   const endSide = new THREE.Vector3().crossVectors(endTan, new THREE.Vector3(0, 1, 0)).normalize();
@@ -801,11 +791,7 @@ export function createFallenTrees(textures) {
     group.add(rMesh);
   }
 
-  // =========================================================================
-  // 4. SEAMLESS LOW-PROFILE VELVETY MOSS COAT (ZERO BREAD LOAVES, ZERO GRASS SPIKES!)
-  // =========================================================================
-
-  // --- LAYER 1: High-Resolution Continuous Moss Mantles hugging both ancient logs ---
+  // Conformed moss mantles + flush creeping edge fringes (micro-tufts omitted to keep forms calm)
   const upperMossMantle = new THREE.Mesh(
     buildContinuousMossMantleGeometry(upperCurve, {
       tubularSegments: 164,
@@ -859,7 +845,7 @@ export function createFallenTrees(textures) {
   stubMossMantle.receiveShadow = true;
   group.add(stubMossMantle);
 
-  // --- LAYER 2: Flush, Subtle Bark-Hugging Creeping Moss Edge Lips (tight against the bark!) ---
+  // Flush scalloped moss lips placed strictly along mid-coverage borders to break straight transitions
   const dummy = new THREE.Object3D();
   const colorTmp = new THREE.Color();
   const ruffleGeo = buildMossEdgeRuffleGeometry(0.56, 0.24);

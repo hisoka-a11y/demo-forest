@@ -92,7 +92,7 @@ export function buildForestWorld(levelConfig) {
     playableBounds: levelConfig.playableBounds
   });
 
-  // Resolve exact world-space home perch atop Upper Log so noon baseline framing stays identical
+  // Resolve exact world-space perch on Upper Log so initial placement aligns flush with sculpted moss/bark.
   const homeCfg = levelConfig.lucasHome;
   const homeSample = fallenTrees.sampleExactTrunkPoint(
     fallenTrees.upperCurve,
