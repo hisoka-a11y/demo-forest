@@ -97,7 +97,7 @@ export function createPixelForestMaterial({
 
   // Cache key only depends on compile-time GLSL switches (all numeric params are runtime uniforms)
   mat.customProgramCacheKey = () =>
-    `pixel-forest-v3-${mossEdgeCutout ? 'me1' : 'me0'}-${useAtlas ? 'at1' : 'at0'}`;
+    `pixel-forest-v4-${mossEdgeCutout ? 'me1' : 'me0'}-${useAtlas ? 'at1' : 'at0'}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = forestUniforms.uTime;
@@ -352,13 +352,20 @@ export function createPixelForestMaterial({
         'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
         `float rawNL = dot( geometryNormal, directLight.direction );
         float dotNL = saturate( rawNL );
-        // Restrained Bayer ordered dither concentrated along cel band transitions (minimizes follow-cam screen-door swim)
-        float dither = (bayer4x4(gl_FragCoord.xy) - 0.5) * (0.34 / max(2.0, uCelSteps));
         float dapple = mix(1.0, canopyDapple(vForestWorldPos, uTime), uDappleStrength * uCelestialPresence);
-        float litVal = saturate(dotNL * dapple + dither);
-        // Painterly quantized pixel-art light bands
-        float celNL = floor(litVal * uCelSteps + 0.35) / uCelSteps;
-        dotNL = mix(dotNL * dapple, celNL, 0.76);
+        float rawLit = dotNL * dapple;
+        // Terminator Compression (Arne): concentrate cel-band transitions & Bayer dither tightly
+        // along the light-shadow turning edge (0.14..0.48), leaving broad, calm painterly planes
+        // across both shadowed undersides and sunlit faces.
+        float termDitherMask = mix(0.42, 1.0, 1.0 - smoothstep(0.44, 0.68, rawLit));
+        float dither = (bayer4x4(gl_FragCoord.xy) - 0.5) * (0.28 / max(2.0, uCelSteps)) * termDitherMask;
+        float litVal = saturate(rawLit + dither);
+        float bandCoord = litVal < 0.48
+          ? (litVal / 0.48) * 0.72
+          : 0.72 + ((litVal - 0.48) / 0.52) * 0.28;
+        float celIdx = floor(bandCoord * uCelSteps + 0.16) / uCelSteps;
+        float celNL = pow(saturate(celIdx), 1.15);
+        dotNL = mix(rawLit, celNL, 0.80);
         // Warm translucent leaf scatter when backlit or sun-grazed
         if (uSubsurface > 0.001) {
           float backLit = saturate(dot(-geometryNormal, directLight.direction) * 0.55 + 0.45);
@@ -375,10 +382,26 @@ export function createPixelForestMaterial({
         float sunTop = saturate(dot(facingNormal, uSunDir) * 0.65 + 0.35) * topMask;
         vec3 warmRim = uRimColor * rim * sunTop * uRimStrength * uCelestialPresence;
 
-        // Subtle cool forest-floor bounce on undersides & deep shadows so dark bark pixels stay legible
-        float underMask = saturate(-facingNormal.y * 0.65 + 0.35) * (1.0 - saturate(dot(facingNormal, uSunDir)) * 0.75);
-        vec3 shadowTint = uShadowTint * (diffuseColor.rgb + vec3(0.16, 0.22, 0.20) * underMask * 0.65);
-        vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + shadowTint + warmRim + totalEmissiveRadiance;`
+        // Subtle atmospheric forest-floor bounce on undersides so dark bark pixels stay legible
+        float sunFace = saturate(dot(facingNormal, uSunDir));
+        float underMask = saturate(-facingNormal.y * 0.65 + 0.35) * (1.0 - sunFace * 0.75);
+        vec3 bounceCol = mix(vec3(0.16, 0.22, 0.20), uFogLowColor * 0.92, 0.65);
+        vec3 shadowTint = uShadowTint * (diffuseColor.rgb + bounceCol * underMask * 0.65);
+
+        // Cross-material Shared Shadow Anchor (Cure / 16-bit Masters):
+        // Divide out surface albedo so dark sunlit bark stays rich warm burnt-umber while true
+        // self-shadows & cast shadows converge chromatically toward the active atmospheric hue.
+        vec3 shadowBase = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + shadowTint;
+        float diffuseLum = max(0.08, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
+        float directIrrad = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / diffuseLum;
+        float deepShadow = (1.0 - smoothstep(0.08, 0.42, directIrrad)) * (1.0 - sunFace * 0.48);
+        float shadowLuma = dot(shadowBase, vec3(0.2126, 0.7152, 0.0722));
+        float anchorLum = max(0.02, dot(uFogLowColor, vec3(0.2126, 0.7152, 0.0722)));
+        vec3 shadowAnchorCol = uFogLowColor * (shadowLuma / anchorLum);
+        float anchorBlend = deepShadow * 0.18 * clamp(uFogScale, 0.25, 1.0);
+        vec3 unifiedLit = mix(shadowBase, shadowAnchorCol, anchorBlend);
+
+        vec3 outgoingLight = unifiedLit + warmRim + totalEmissiveRadiance;`
       )
       .replace(
         '#include <fog_fragment>',

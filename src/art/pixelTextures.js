@@ -1,5 +1,5 @@
 import { createRng, range, fbm2D, ridged2D, noise2D } from '../utils/noise.js';
-import { makePixelCanvas, toPixelTexture, hexToRgb, createPaletteMapper } from './pixelCanvas.js';
+import { makePixelCanvas, toPixelTexture, createPaletteMapper } from './pixelCanvas.js';
 
 /**
  * Tileable ancient furrowed bark texture (warm burnt-umber/sienna plates + cool deep crevices + mossy seams).
@@ -408,8 +408,10 @@ function generateShelfFungusTexture() {
 }
 
 /**
- * High-craft tileable velvety pixel-art moss carpet texture (pillowed pixel clusters, zero 1px static).
- * Preserves sunlit yellow-green moss highlights while hue-shifting deep crevices toward cool pine-emerald.
+ * High-craft tileable velvety pixel-art moss carpet texture.
+ * Uses 4D-periodic domain-warped organic moss billows + directional heightfield slope shading
+ * (zero geometric circle spots, zero baked checkerboard static) so broad emerald rest planes
+ * stay calm and painterly at both overview and close-up macro range.
  */
 function generateMossCarpetTexture() {
   const w = 128;
@@ -417,7 +419,6 @@ function generateMossCarpetTexture() {
   const { canvas, ctx } = makePixelCanvas(w, h);
   const img = ctx.createImageData(w, h);
   const data = img.data;
-  const rng = createRng(3319);
 
   // 6-step hue-shifted moss ramp: cool deep pine-teal crevices -> lush woodland emerald -> sunlit yellow-green caps
   const palette = createPaletteMapper([
@@ -428,59 +429,51 @@ function generateMossCarpetTexture() {
     '#78b341',
     '#aed859'
   ]);
-  const sageCluster = hexToRgb('#7fa96e');
 
-  // 1. Base periodic macro moss cushion bed (quantized to 2px rhythm for cohesive pixel-art clusters)
-  const toneField = new Float32Array(w * h);
+  // 1. Build 100% tileable organic domain-warped elevation field on 4D torus (broad pillows + feathered moss lobes)
+  const heightField = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
-    const qy = (y & ~1) + 0.5;
-    const v = qy / h;
+    const v = (y + 0.5) / h;
+    const bx = Math.cos(v * Math.PI * 2);
+    const by = Math.sin(v * Math.PI * 2);
     for (let x = 0; x < w; x++) {
-      const qx = (x & ~1) + 0.5;
-      const u = qx / w;
+      const u = (x + 0.5) / w;
       const ax = Math.cos(u * Math.PI * 2);
       const ay = Math.sin(u * Math.PI * 2);
-      const bx = Math.cos(v * Math.PI * 2);
-      const by = Math.sin(v * Math.PI * 2);
 
-      const swell = fbm2D(ax * 2.0 + bx * 1.0 + 3.0, ay * 2.0 + by * 1.0 + 7.5, 3);
-      const clump = ridged2D(ax * 4.0 + 1.4, by * 4.0 + ay * 3.0 + 2.8, 2);
-      const bayer = (((x & 1) ^ (y & 1)) ? 0.018 : -0.018);
-      toneField[y * w + x] = swell * 0.56 + clump * 0.34 + bayer;
+      // Gentle organic warp breaks any grid regularity so moss pillows interlock naturally
+      const wx = (fbm2D(ax * 1.35 + bx * 0.85 + 2.1, ay * 1.35 + by * 0.85 + 5.3, 3) - 0.5) * 1.1;
+      const wy = (fbm2D(bx * 1.35 - ay * 0.85 + 8.7, by * 1.35 + ax * 0.85 + 1.4, 3) - 0.5) * 1.1;
+
+      // Broad calm emerald swells (balanced 4D torus projection -> 100% isotropic moss pillows)
+      const macro = fbm2D(ax * 1.85 + bx * 1.25 + wx + 3.0, ay * 1.85 + by * 1.25 + wy + 7.5, 3);
+      // Medium interlocking botanical moss lobes (organic silhouettes, never circular bubbles or vertical stripes)
+      const lobe = fbm2D(ax * 3.4 - by * 2.1 + wx * 0.6 + 11.4, ay * 3.4 + bx * 2.1 + wy * 0.6 + 4.2, 3);
+      // Subtle feathery edge tooth for crisp 1-texel hand-pixeled contour craft in close-up view
+      const fuzz = ridged2D(ax * 5.8 + bx * 3.4 + 4.1, ay * 5.8 + by * 3.4 + 9.6, 2);
+
+      heightField[y * w + x] = macro * 0.54 + lobe * 0.34 + fuzz * 0.12;
     }
   }
 
-  // 2. Stamp tile-wrapped rounded velvet moss cushion clusters (3-5px domes with sunlit top-left crowns)
-  const cushions = 165;
-  for (let c = 0; c < cushions; c++) {
-    const cx = Math.floor(rng() * w);
-    const cy = Math.floor(rng() * h);
-    const rad = 2.4 + rng() * 2.6;
-    const boost = 0.06 + rng() * 0.14;
-    const ir = Math.ceil(rad);
-    for (let dy = -ir; dy <= ir; dy++) {
-      for (let dx = -ir; dx <= ir; dx++) {
-        const d = Math.hypot(dx, dy) / rad;
-        if (d > 1.0) continue;
-        const px = (cx + dx + w) % w;
-        const py = (cy + dy + h) % h;
-        // Directional top-left sunlit crown & bottom-right micro-shadow crevice
-        const crown = (1.0 - d * d) * boost + (-dy * 0.045 - dx * 0.025) * (1.0 - d * 0.5);
-        toneField[py * w + px] += crown;
-      }
-    }
-  }
-
+  // 2. Shade organically from height + directional top-left pillow bevel (broad calm mid-tones, selective bright crowns)
   for (let y = 0; y < h; y++) {
+    const yUp = (y - 2 + h) % h;
+    const yDn = (y + 2) % h;
     for (let x = 0; x < w; x++) {
+      const xLt = (x - 2 + w) % w;
+      const xRt = (x + 2) % w;
       const idx = y * w + x;
-      const val = toneField[idx];
-      let rgb = palette(val);
-      // Rare 2x2 soft sage-lichen accent cluster (never isolated single-pixel static)
-      if ((x & 1) === 0 && (y & 1) === 0 && val > 0.88) {
-        const lichenHash = noise2D(x * 0.31 + 19.2, y * 0.31 + 7.4);
-        if (lichenHash > 0.84) rgb = sageCluster;
-      }
+      const hC = heightField[idx];
+
+      // Directional slope: positive when pillow faces upper-left light, negative on lower-right tuck
+      const slopeY = heightField[yDn * w + x] - heightField[yUp * w + x];
+      const slopeX = heightField[y * w + xRt] - heightField[y * w + xLt];
+      const bevel = (slopeY * 0.55 + slopeX * 0.45) * 0.96;
+
+      // Gently shape contrast around a calm mid-emerald plateau so sunlit crowns cluster naturally
+      const shaped = Math.max(0, Math.min(0.99, (hC - 0.14) * 1.24 + bevel));
+      const rgb = palette(shaped);
       const i = idx * 4;
       data[i] = rgb[0];
       data[i + 1] = rgb[1];
@@ -489,8 +482,8 @@ function generateMossCarpetTexture() {
     }
   }
   ctx.putImageData(img, 0, 0);
-  // Balanced repeat matches fallen-log moss UV scale (4.5 * 2.6 / 26m ≈ 57 px/m, 2.4 * 1.4 / 7.2m ≈ 60 px/m)
-  return toPixelTexture(canvas, { repeatX: 2.6, repeatY: 1.4, mipmap: true });
+  // 1:1 isotropic texel density matching fallen-log dimensions (27.5m / 11.7 ≈ 2.35m/tile, 11.0m / 4.8 ≈ 2.29m/tile)
+  return toPixelTexture(canvas, { repeatX: 2.6, repeatY: 2.0, mipmap: true });
 }
 
 /**

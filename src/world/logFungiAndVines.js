@@ -559,23 +559,23 @@ export function createLogFungiAndVines(textures, fallenTrees) {
   group.add(umbrellaInst);
 
   // Localized bioluminescent PointLights at the 3 Mycena crevices (completely off by day,
-  // casting genuine cyan-emerald fairy light pools onto nearby damp bark & bracket undersides at night!)
+  // casting soft moon-ivory/pale-jade pools onto nearby damp bark at night so vivid cyan stays exclusive to Lunar Moths!)
   const fungiGlowSpots = [
-    { pt: getPoint('upper', 0.59, -0.46), baseInt: 2.8, radius: 6.2, phase: 0.2 },
-    { pt: getPoint('lower', 0.395, -0.56), baseInt: 2.3, radius: 5.4, phase: 2.1 },
-    { pt: getPoint('upper', 0.805, -0.42), baseInt: 2.1, radius: 5.2, phase: 4.0 }
+    { pt: getPoint('upper', 0.59, -0.46), baseInt: 2.5, radius: 6.0, phase: 0.2 },
+    { pt: getPoint('lower', 0.395, -0.56), baseInt: 2.1, radius: 5.2, phase: 2.1 },
+    { pt: getPoint('upper', 0.805, -0.42), baseInt: 1.9, radius: 5.0, phase: 4.0 }
   ];
   const fungiGlowLights = fungiGlowSpots.map((spot) => {
-    const light = new THREE.PointLight('#3fe0bd', 0.0, spot.radius, 1.45);
+    const light = new THREE.PointLight('#a4d6be', 0.0, spot.radius, 1.45);
     light.position.copy(spot.pt.barkPos).addScaledVector(spot.pt.normal, 0.38);
     group.add(light);
     return { light, baseInt: spot.baseInt, phase: spot.phase };
   });
 
   const dayEmissive = new THREE.Color('#bcdcc6');
-  const nightEmissive = new THREE.Color('#2ec8ac');
+  const nightEmissive = new THREE.Color('#9ad0b8');
   const dayBaseCol = new THREE.Color('#e8f0dc');
-  const nightBaseCol = new THREE.Color('#a8e8d8');
+  const nightBaseCol = new THREE.Color('#e4f2e8');
 
   group.userData.updateFungiGlow = (glowLevel, elapsed) => {
     const g = Math.max(0, glowLevel);
@@ -584,7 +584,7 @@ export function createLogFungiAndVines(textures, fallenTrees) {
 
     umbrellaMat.emissive.copy(dayEmissive).lerp(nightEmissive, blend);
     umbrellaMat.color.copy(dayBaseCol).lerp(nightBaseCol, blend * 0.75);
-    umbrellaMat.emissiveIntensity = 0.14 + g * 1.05 * breath;
+    umbrellaMat.emissiveIntensity = 0.14 + g * 0.78 * breath;
 
     for (let i = 0; i < fungiGlowLights.length; i++) {
       const item = fungiGlowLights[i];
