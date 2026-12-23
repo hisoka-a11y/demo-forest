@@ -9,6 +9,8 @@ import { getForestGroundHeight } from './forestTerrain.js';
 function buildFernFrondGeo(length = 1.85, width = 0.96, arch = 0.45) {
   const geo = new THREE.PlaneGeometry(width, length, 2, 6);
   const pos = geo.attributes.position;
+  const normals = new Float32Array(pos.count * 3);
+  const nTmp = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i) + length * 0.5;
@@ -16,9 +18,17 @@ function buildFernFrondGeo(length = 1.85, width = 0.96, arch = 0.45) {
     const droopZ = Math.pow(t, 1.55) * length * arch;
     const archY = Math.sin(t * Math.PI * 0.78) * length * 0.85;
     const cup = Math.abs(x) * 0.14 * (1 - t * 0.35);
-    pos.setXYZ(i, x, archY + cup, droopZ);
+    const vy = archY + cup;
+    pos.setXYZ(i, x, vy, droopZ);
+
+    // Base-anchored upward dome normal (t3ssel8r ground-foliage grounding): blends whole
+    // ground fern rosette smoothly with the quiet forest floor without card-angle shimmer
+    nTmp.set(x * 0.22, vy + length * 0.65, droopZ * 0.42).normalize();
+    normals[i * 3] = nTmp.x;
+    normals[i * 3 + 1] = nTmp.y;
+    normals[i * 3 + 2] = nTmp.z;
   }
-  geo.computeVertexNormals();
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   return geo;
 }
 
@@ -301,7 +311,8 @@ export function createForestCanopyAndFlora(textures) {
     celSteps: 4.0,
     rimStrength: 0.06,
     cameraFadeDist: 2.8,
-    occluderFade: true
+    occluderFade: true,
+    foliageDome: true
   });
 
   const bgVineMat = createPixelForestMaterial({

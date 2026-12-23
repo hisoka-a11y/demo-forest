@@ -81,6 +81,7 @@ export function createPixelForestMaterial({
   occluderFade = false,
   fogScale = 1.0,
   mossEdgeCutout = false,
+  foliageDome = false,
   uvAtlasScale = 1.0
 } = {}) {
   const mat = new THREE.MeshLambertMaterial({
@@ -97,7 +98,7 @@ export function createPixelForestMaterial({
 
   // Cache key only depends on compile-time GLSL switches (all numeric params are runtime uniforms)
   mat.customProgramCacheKey = () =>
-    `pixel-forest-v4-${mossEdgeCutout ? 'me1' : 'me0'}-${useAtlas ? 'at1' : 'at0'}`;
+    `pixel-forest-v4-${mossEdgeCutout ? 'me1' : 'me0'}-${foliageDome ? 'fd1' : 'fd0'}-${useAtlas ? 'at1' : 'at0'}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = forestUniforms.uTime;
@@ -349,6 +350,20 @@ export function createPixelForestMaterial({
         }`
       )
       .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+        ${
+          foliageDome
+            ? `#ifdef DOUBLE_SIDED
+          // Base-anchored foliage dome mode: preserve unified upward-outward rosette normals
+          // on both faces of thin translucent fronds instead of flipping backfaces upside-down!
+          normal *= faceDirection;
+          nonPerturbedNormal = normal;
+        #endif`
+            : ''
+        }`
+      )
+      .replace(
         'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
         `float rawNL = dot( geometryNormal, directLight.direction );
         float dotNL = saturate( rawNL );
@@ -376,7 +391,7 @@ export function createPixelForestMaterial({
         'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;',
         `// Warm sun-kissed top-edge pixel rim on moss & bark
         vec3 viewW = normalize(cameraPosition - vForestWorldPos);
-        vec3 facingNormal = normalize(vForestWorldNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+        vec3 facingNormal = normalize(vForestWorldNormal)${foliageDome ? '' : ' * (gl_FrontFacing ? 1.0 : -1.0)'};
         float rim = pow(1.0 - saturate(dot(facingNormal, viewW)), 2.8);
         float topMask = smoothstep(-0.05, 0.45, facingNormal.y);
         float sunTop = saturate(dot(facingNormal, uSunDir) * 0.65 + 0.35) * topMask;
