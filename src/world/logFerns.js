@@ -38,6 +38,8 @@ function buildRhizomeCrownGeo() {
 function buildPlumeFrondGeo(length = 2.05, width = 1.02, arch = 0.85) {
   const geo = new THREE.PlaneGeometry(width, length, 2, 10);
   const pos = geo.attributes.position;
+  const normals = new Float32Array(pos.count * 3);
+  const nTmp = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i) + length * 0.5;
@@ -48,9 +50,17 @@ function buildPlumeFrondGeo(length = 2.05, width = 1.02, arch = 0.85) {
     const riseY = Math.sin(t * Math.PI * 0.86) * length * 0.64;
     const vFold = Math.abs(x) * 0.13 * (1.0 - t * 0.3);
     const naturalTwist = x * Math.sin(t * Math.PI) * 0.07;
-    pos.setXYZ(i, x, riseY + vFold + naturalTwist, droopZ);
+    const vy = riseY + vFold + naturalTwist;
+    pos.setXYZ(i, x, vy, droopZ);
+
+    // Base-anchored radial rosette dome normal: shades all fronds in a fern cluster as one
+    // cohesive 3D hemispherical pixel volume with clear sun-side vs shadow-side form!
+    nTmp.set(x * 0.38, vy * 0.72 + length * 0.24, droopZ * 0.92).normalize();
+    normals[i * 3] = nTmp.x;
+    normals[i * 3 + 1] = nTmp.y;
+    normals[i * 3 + 2] = nTmp.z;
   }
-  geo.computeVertexNormals();
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   return geo;
 }
 
@@ -60,14 +70,21 @@ function buildPlumeFrondGeo(length = 2.05, width = 1.02, arch = 0.85) {
 function buildFiddleheadGeo(width = 0.46, height = 0.68) {
   const geo = new THREE.PlaneGeometry(width, height, 2, 5);
   const pos = geo.attributes.position;
+  const normals = new Float32Array(pos.count * 3);
+  const nTmp = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i) + height * 0.5;
     const t = Math.max(0, Math.min(1, y / height));
     const z = Math.sin(t * Math.PI * 0.85) * height * 0.12;
     pos.setXYZ(i, x, y, z);
+
+    nTmp.set(x * 0.32, 0.86, z * 0.45 + 0.24).normalize();
+    normals[i * 3] = nTmp.x;
+    normals[i * 3 + 1] = nTmp.y;
+    normals[i * 3 + 2] = nTmp.z;
   }
-  geo.computeVertexNormals();
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   return geo;
 }
 
@@ -77,6 +94,8 @@ function buildFiddleheadGeo(width = 0.46, height = 0.68) {
 function buildNestLeafGeo(width = 0.68, length = 1.42, arch = 0.38) {
   const geo = new THREE.PlaneGeometry(width, length, 4, 9);
   const pos = geo.attributes.position;
+  const normals = new Float32Array(pos.count * 3);
+  const nTmp = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i) + length * 0.5;
@@ -88,9 +107,17 @@ function buildNestLeafGeo(width = 0.68, length = 1.42, arch = 0.38) {
     const yRise = Math.sin(t * Math.PI * 0.68) * length * 0.96;
     const gutter = Math.abs(nx) * 0.09 * Math.sin(t * Math.PI);
     const marginWave = Math.sin(t * 15.0) * 0.032 * Math.abs(nx) * Math.sin(t * Math.PI);
-    pos.setXYZ(i, x, yRise + gutter + marginWave, zOut - Math.abs(nx) * 0.03);
+    const vy = yRise + gutter + marginWave;
+    const vz = zOut - Math.abs(nx) * 0.03;
+    pos.setXYZ(i, x, vy, vz);
+
+    // Sculpted lotus-cup dome normal radiating cleanly outward for rich 3-tone rosette depth
+    nTmp.set(x * 0.38, vy * 0.58 + length * 0.2, vz * 0.96 + 0.18).normalize();
+    normals[i * 3] = nTmp.x;
+    normals[i * 3 + 1] = nTmp.y;
+    normals[i * 3 + 2] = nTmp.z;
   }
-  geo.computeVertexNormals();
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   return geo;
 }
 
@@ -102,6 +129,8 @@ function buildNestLeafGeo(width = 0.68, length = 1.42, arch = 0.38) {
 function buildRibbonFrondGeo(width = 0.84, length = 2.25) {
   const geo = new THREE.PlaneGeometry(width, length, 2, 11);
   const pos = geo.attributes.position;
+  const normals = new Float32Array(pos.count * 3);
+  const nTmp = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const yTop = pos.getY(i) - length * 0.5; // 0 at top -> -length at tip
@@ -112,8 +141,14 @@ function buildRibbonFrondGeo(width = 0.84, length = 2.25) {
     const yDrop = -t * length * (0.94 - Math.pow(t, 2.5) * 0.1);
     const cup = Math.abs(x) * 0.08;
     pos.setXYZ(i, x, yDrop, zArc + cup);
+
+    // Gentle outward-upward hanging dome normal so cascading strands never flip black on orbit
+    nTmp.set(x * 0.25, 0.42 + (1.0 - t) * 0.22, 0.86).normalize();
+    normals[i * 3] = nTmp.x;
+    normals[i * 3 + 1] = nTmp.y;
+    normals[i * 3 + 2] = nTmp.z;
   }
-  geo.computeVertexNormals();
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   return geo;
 }
 
@@ -154,67 +189,71 @@ export function createLogFerns(textures, fallenTrees) {
 
   const plumeMat = createPixelForestMaterial({
     map: textures.fernPlume,
-    color: '#f8ffea',
-    emissive: '#355c18',
-    emissiveIntensity: 0.16,
+    color: '#b4d69c',
+    emissive: '#264412',
+    emissiveIntensity: 0.04,
     alphaTest: 0.44,
     side: THREE.DoubleSide,
     windStrength: 0.12,
     windSpeed: 1.25,
-    subsurface: 0.78,
+    subsurface: 0.26,
     dappleStrength: 0.68,
     celSteps: 4.0,
-    rimStrength: 0.3,
-    occluderFade: true
+    rimStrength: 0.02,
+    occluderFade: true,
+    foliageDome: true
   });
 
   const fiddleMat = createPixelForestMaterial({
     map: textures.fernFiddlehead,
-    color: '#fbffec',
-    emissive: '#4c7c1d',
-    emissiveIntensity: 0.24,
+    color: '#c0dc9c',
+    emissive: '#345816',
+    emissiveIntensity: 0.06,
     alphaTest: 0.42,
     side: THREE.DoubleSide,
     windStrength: 0.055,
     windSpeed: 1.45,
-    subsurface: 0.72,
+    subsurface: 0.24,
     dappleStrength: 0.65,
     celSteps: 4.0,
-    rimStrength: 0.34,
-    occluderFade: true
+    rimStrength: 0.04,
+    occluderFade: true,
+    foliageDome: true
   });
 
   const nestMat = createPixelForestMaterial({
     map: textures.fernNest,
-    color: '#f8ffe8',
-    emissive: '#2f5616',
-    emissiveIntensity: 0.18,
+    color: '#9ec888',
+    emissive: '#224010',
+    emissiveIntensity: 0.03,
     alphaTest: 0.44,
     side: THREE.DoubleSide,
     windStrength: 0.055,
     windSpeed: 1.1,
-    subsurface: 0.82,
+    subsurface: 0.22,
     dappleStrength: 0.7,
     celSteps: 4.0,
-    rimStrength: 0.32,
-    occluderFade: true
+    rimStrength: 0.02,
+    occluderFade: true,
+    foliageDome: true
   });
 
   const ribbonMat = createPixelForestMaterial({
     map: textures.fernRibbon,
-    color: '#f4fde2',
-    emissive: '#2c5016',
-    emissiveIntensity: 0.16,
+    color: '#d4eca8',
+    emissive: '#244412',
+    emissiveIntensity: 0.08,
     alphaTest: 0.42,
     side: THREE.DoubleSide,
     windStrength: 0.13,
     windSpeed: 1.05,
     windAxis: 'down',
-    subsurface: 0.72,
+    subsurface: 0.34,
     dappleStrength: 0.68,
     celSteps: 4.0,
-    rimStrength: 0.26,
-    occluderFade: true
+    rimStrength: 0.14,
+    occluderFade: true,
+    foliageDome: true
   });
 
   // =========================================================================
@@ -274,8 +313,8 @@ export function createLogFerns(textures, fallenTrees) {
       dummy.updateMatrix();
 
       colorTmp
-        .set('#589834')
-        .lerp(new THREE.Color('#a6d94e'), range(rng, 0.2, 0.76) + s.moss.sunBoost * 0.25);
+        .set('#447e2c')
+        .lerp(new THREE.Color('#82ba42'), range(rng, 0.2, 0.76) + s.moss.sunBoost * 0.2);
       plumeOuterEntries.push({ matrix: dummy.matrix.clone(), color: colorTmp.clone() });
     }
 
@@ -293,8 +332,8 @@ export function createLogFerns(textures, fallenTrees) {
       dummy.updateMatrix();
 
       colorTmp
-        .set('#80be40')
-        .lerp(new THREE.Color('#d8f472'), range(rng, 0.28, 0.88) + s.moss.sunBoost * 0.22);
+        .set('#609e36')
+        .lerp(new THREE.Color('#a4d450'), range(rng, 0.28, 0.85) + s.moss.sunBoost * 0.18);
       plumeInnerEntries.push({ matrix: dummy.matrix.clone(), color: colorTmp.clone() });
     }
 
@@ -317,7 +356,7 @@ export function createLogFerns(textures, fallenTrees) {
       dummy.scale.set(sc, sc * range(rng, 0.95, 1.2), sc);
       dummy.updateMatrix();
 
-      colorTmp.set('#bce45a').lerp(new THREE.Color('#eeff9e'), range(rng, 0.25, 0.85));
+      colorTmp.set('#8cc446').lerp(new THREE.Color('#c0e468'), range(rng, 0.25, 0.85));
       fiddleEntries.push({ matrix: dummy.matrix.clone(), color: colorTmp.clone() });
     }
   }
@@ -357,9 +396,9 @@ export function createLogFerns(textures, fallenTrees) {
 
       // Inner tender apple-chartreuse cup flaring out to glossy lush mid-emerald straps!
       colorTmp
-        .set('#c4ea60')
-        .lerp(new THREE.Color('#66a83a'), rank * 0.76)
-        .lerp(new THREE.Color('#e2fa82'), s.moss.sunBoost * 0.32 * (1.0 - rank * 0.45));
+        .set('#84c046')
+        .lerp(new THREE.Color('#3f7a2c'), rank * 0.78)
+        .lerp(new THREE.Color('#acd858'), s.moss.sunBoost * 0.22 * (1.0 - rank * 0.45));
       nestEntries.push({ matrix: dummy.matrix.clone(), color: colorTmp.clone() });
     }
   }
