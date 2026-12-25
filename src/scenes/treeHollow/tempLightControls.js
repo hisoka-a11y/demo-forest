@@ -9,7 +9,9 @@ export function mountTempLightControls({
   getShroudEnabled,
   setShroudEnabled,
   getCreviceEnabled,
-  setCreviceEnabled
+  setCreviceEnabled,
+  getSilkEnabled,
+  setSilkEnabled
 }) {
   const host = document.createElement('aside');
   host.className = 'temp-light-ctrl';
@@ -52,6 +54,9 @@ export function mountTempLightControls({
         : ''}
       ${typeof setCreviceEnabled === 'function'
         ? `<button type="button" class="tlc-btn tlc-shroud-btn" data-action="crevice"></button>`
+        : ''}
+      ${typeof setSilkEnabled === 'function'
+        ? `<button type="button" class="tlc-btn tlc-shroud-btn" data-action="silk"></button>`
         : ''}
       ${controlsSpec
         .map(
@@ -112,6 +117,19 @@ export function mountTempLightControls({
     syncCreviceBtn();
   });
   syncCreviceBtn();
+
+  const silkBtn = host.querySelector('[data-action="silk"]');
+  function syncSilkBtn() {
+    if (!silkBtn) return;
+    const on = Boolean(getSilkEnabled?.());
+    silkBtn.textContent = on ? '光内蛛丝：开（点击对比）' : '光内蛛丝：关（点击对比）';
+    silkBtn.classList.toggle('is-active', on);
+  }
+  silkBtn?.addEventListener('click', () => {
+    setSilkEnabled(!getSilkEnabled());
+    syncSilkBtn();
+  });
+  syncSilkBtn();
 
   const inputs = new Map();
   const outputs = new Map();

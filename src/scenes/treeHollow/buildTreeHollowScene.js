@@ -13,6 +13,7 @@ import {
 } from './hollowGeometry.js';
 import { createHollowSkylightBeam } from './skylightBeam.js';
 import { createCanopyCrevice } from './canopyCrevice.js';
+import { createHollowSpiderSilk } from './spiderSilk.js';
 
 const LIGHT_MOODS = {
   dawn: {
@@ -418,10 +419,11 @@ export function buildTreeHollowScene({ canvas }) {
   };
   const lightConfig = { ...DEFAULT_LIGHT_CONFIG };
   let activePipeline = null;
-  // A/B toggles (`?shroud=0` / `?crevice=0` boot with the respective layer disabled)
+  // A/B toggles (`?shroud=0` / `?crevice=0` / `?silk=0` boot with the respective layer disabled)
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   let shroudEnabled = !searchParams || searchParams.get('shroud') !== '0';
   let creviceEnabled = !searchParams || searchParams.get('crevice') !== '0';
+  let silkEnabled = !searchParams || searchParams.get('silk') !== '0';
   const tmpShroudAnchor = new THREE.Vector3();
   const tmpShroudBeamTop = new THREE.Vector3();
   const tmpShroudBeamBot = new THREE.Vector3();
@@ -455,6 +457,11 @@ export function buildTreeHollowScene({ canvas }) {
   const canopyCrevice = createCanopyCrevice();
   canopyCrevice.setVisible(creviceEnabled);
   worldScene.add(canopyCrevice.group);
+
+  // Backlit micro-scale jumping-spider dragline silk threads in high-res overlayScene
+  const spiderSilk = createHollowSpiderSilk();
+  spiderSilk.setVisible(silkEnabled);
+  overlayScene.add(spiderSilk.group);
 
   function applyLightMood() {
     const m = LIGHT_MOODS[lightConfig.mood] || LIGHT_MOODS.noon;
@@ -497,6 +504,11 @@ export function buildTreeHollowScene({ canvas }) {
       rimWarm: m.creviceRimWarm,
       rimCool: m.creviceRimCool,
       rimIntensity: m.creviceRimIntensity
+    });
+    spiderSilk.setMood({
+      coreColor: m.beamCore,
+      midColor: m.beamMid,
+      intensity: m.beamIntensity
     });
 
     if (activePipeline) {
@@ -549,6 +561,7 @@ export function buildTreeHollowScene({ canvas }) {
     beamCorridorTopWorld.copy(tmpOrigin).addScaledVector(tmpRayDir, tCorridorTop);
     beamCorridorBotWorld.copy(tmpLandPos);
     canopyCrevice.setBeamAxis(tmpOrigin, tmpRayDir, lightConfig.beamWidth);
+    spiderSilk.setBeamAxis(tmpOrigin, tmpRayDir, lightConfig.beamWidth);
 
     // Position SpotLight slightly behind the visible top aperture along -rayDir
     tmpSpotPos.copy(tmpOrigin).addScaledVector(tmpRayDir, -1.15);
@@ -688,6 +701,12 @@ export function buildTreeHollowScene({ canvas }) {
     skylightBeam.uniforms.uCameraNear.value = state.cameraNear;
     skylightBeam.uniforms.uCameraFar.value = state.cameraFar;
     skylightBeam.uniforms.uDpr.value = state.dpr;
+
+    spiderSilk.uniforms.uSceneDepth.value = state.depthTexture;
+    spiderSilk.uniforms.uResolution.value.set(state.overlayWidth, state.overlayHeight);
+    spiderSilk.uniforms.uCameraNear.value = state.cameraNear;
+    spiderSilk.uniforms.uCameraFar.value = state.cameraFar;
+    spiderSilk.uniforms.uDpr.value = state.dpr;
   }
 
   function update(dt, elapsed) {
@@ -708,6 +727,7 @@ export function buildTreeHollowScene({ canvas }) {
 
     forestUniforms.uTime.value = elapsed;
     skylightBeam.uniforms.uTime.value = elapsed;
+    spiderSilk.uniforms.uTime.value = elapsed;
 
     const sunBreath = 1.0 + Math.sin(elapsed * 0.40) * 0.035 + Math.cos(elapsed * 0.68) * 0.016;
     skylightSpot.intensity = activeSpotBaseIntensity * sunBreath;
@@ -725,6 +745,7 @@ export function buildTreeHollowScene({ canvas }) {
     canvas.removeEventListener('dblclick', onDoubleClick);
     skylightBeam.dispose();
     canopyCrevice.dispose();
+    spiderSilk.dispose();
     for (const item of disposables) item.dispose();
   }
 
@@ -759,6 +780,14 @@ export function buildTreeHollowScene({ canvas }) {
       creviceEnabled = Boolean(enabled);
       canopyCrevice.setVisible(creviceEnabled);
       return creviceEnabled;
+    },
+    getSilkEnabled() {
+      return silkEnabled;
+    },
+    setSilkEnabled(enabled) {
+      silkEnabled = Boolean(enabled);
+      spiderSilk.setVisible(silkEnabled);
+      return silkEnabled;
     },
     setLightConfig(partial = {}) {
       let moodChanged = false;

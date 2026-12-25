@@ -55,7 +55,9 @@ function bootstrapPortraitHollow() {
     getShroudEnabled: () => activeScene.getShroudEnabled(),
     setShroudEnabled: (on) => activeScene.setShroudEnabled(on),
     getCreviceEnabled: () => activeScene.getCreviceEnabled(),
-    setCreviceEnabled: (on) => activeScene.setCreviceEnabled(on)
+    setCreviceEnabled: (on) => activeScene.setCreviceEnabled(on),
+    getSilkEnabled: () => activeScene.getSilkEnabled(),
+    setSilkEnabled: (on) => activeScene.setSilkEnabled(on)
   });
 
   function handleResize() {
