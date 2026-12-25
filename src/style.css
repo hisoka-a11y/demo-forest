@@ -170,6 +170,17 @@ body {
   color: #e8f6ff;
 }
 
+.tlc-shroud-btn {
+  width: 100%;
+  text-align: center;
+}
+
+.tlc-shroud-btn.is-active {
+  background: rgba(182, 232, 126, 0.22);
+  border-color: #b4dc78;
+  color: #eef9d8;
+}
+
 .tlc-row {
   display: flex;
   flex-direction: column;

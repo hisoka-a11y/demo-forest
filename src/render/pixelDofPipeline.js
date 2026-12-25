@@ -45,6 +45,28 @@ export class PixelDofPipeline {
     this.celestialPresence = 1.0;
     this._sunViewDir = new THREE.Vector3();
 
+    // Dithered Darkness Shroud (disabled by default; strength 0 = legacy flat look).
+    // Replaces the uniform split-tone void lift with an asymmetric, skylight-aware,
+    // perceptually-spaced 4x4 Bayer-dithered dark-hollow atmosphere on the low-res pixel grid.
+    // Smooth high-res volumetric beams (`overlay`) pass through unclipped, and lit stage
+    // midtones/highlights keep their calibrated color grading untouched.
+    this.shroud = {
+      strength: 0.0,
+      center: new THREE.Vector2(0.50, 0.42),
+      radii: new THREE.Vector3(0.33, 0.185, 0.205), // (rx, ryUp, ryDown) in frame-height units
+      tilts: new THREE.Vector2(0.22, 0.07),         // (upperRightOverhang, lowerTilt)
+      fade: new THREE.Vector2(0.75, 2.35),          // smoothstep(fade.x, fade.y, d)
+      warp: 0.065,
+      levels: 5.0,
+      sceneFloor: 0.28,
+      beamTop: new THREE.Vector2(0.37, 1.00),
+      beamBot: new THREE.Vector2(0.51, 0.28),
+      beamStrength: 0.48,
+      farSrgb: new THREE.Vector3(2 / 255, 6 / 255, 7 / 255),
+      midSrgb: new THREE.Vector3(6 / 255, 14 / 255, 14 / 255),
+      nearSrgb: new THREE.Vector3(15 / 255, 19 / 255, 14 / 255)
+    };
+
     this.width = 1;
     this.height = 1;
     this.dpr = 1;
@@ -324,7 +346,21 @@ export class PixelDofPipeline {
         uExposure: { value: this.exposure },
         uGradeShadow: { value: this.gradeShadow.clone() },
         uGradeHighlight: { value: this.gradeHighlight.clone() },
-        uVignetteMin: { value: this.vignetteMin }
+        uVignetteMin: { value: this.vignetteMin },
+        uShroudStrength: { value: 0.0 },
+        uShroudCenter: { value: new THREE.Vector2(0.50, 0.42) },
+        uShroudRadii: { value: new THREE.Vector3(0.33, 0.185, 0.205) },
+        uShroudTilts: { value: new THREE.Vector2(0.22, 0.07) },
+        uShroudFade: { value: new THREE.Vector2(0.75, 2.35) },
+        uShroudWarp: { value: 0.065 },
+        uShroudLevels: { value: 5.0 },
+        uShroudSceneFloor: { value: 0.28 },
+        uShroudBeamTop: { value: new THREE.Vector2(0.37, 1.00) },
+        uShroudBeamBot: { value: new THREE.Vector2(0.51, 0.28) },
+        uShroudBeamStrength: { value: 0.48 },
+        uShroudFarSrgb: { value: new THREE.Vector3(2 / 255, 6 / 255, 7 / 255) },
+        uShroudMidSrgb: { value: new THREE.Vector3(6 / 255, 14 / 255, 14 / 255) },
+        uShroudNearSrgb: { value: new THREE.Vector3(15 / 255, 19 / 255, 14 / 255) }
       },
       vertexShader: baseVert,
       fragmentShader: `
@@ -351,10 +387,66 @@ export class PixelDofPipeline {
         uniform vec3 uGradeShadow;
         uniform vec3 uGradeHighlight;
         uniform float uVignetteMin;
+        uniform float uShroudStrength;
+        uniform vec2 uShroudCenter;
+        uniform vec3 uShroudRadii;
+        uniform vec2 uShroudTilts;
+        uniform vec2 uShroudFade;
+        uniform float uShroudWarp;
+        uniform float uShroudLevels;
+        uniform float uShroudSceneFloor;
+        uniform vec2 uShroudBeamTop;
+        uniform vec2 uShroudBeamBot;
+        uniform float uShroudBeamStrength;
+        uniform vec3 uShroudFarSrgb;
+        uniform vec3 uShroudMidSrgb;
+        uniform vec3 uShroudNearSrgb;
 
         varying vec2 vUv;
 
         ${sharedDofMathGlsl}
+
+        // Classic recursive ordered-dither matrices (2x2 -> 4x4), thresholds in [0, 1)
+        float bayer2(vec2 a) {
+          a = floor(a);
+          return fract(dot(a, vec2(0.5, a.y * 0.75)));
+        }
+        float bayer4(vec2 a) {
+          return bayer2(0.5 * a) * 0.25 + bayer2(a);
+        }
+
+        // Asymmetric organic hollow envelope + skylight corridor (1 = near stage, 0 = deep dark recess)
+        float shroudEnvelope(vec2 uv) {
+          float aspect = uPixelRes.x / max(1.0, uPixelRes.y);
+          vec2 p = (uv - uShroudCenter) * vec2(aspect, 1.0);
+          float tilt = p.y >= 0.0 ? uShroudTilts.x : uShroudTilts.y;
+          float ry = p.y >= 0.0 ? uShroudRadii.y : uShroudRadii.z;
+          float d = length(vec2(p.x / uShroudRadii.x, (p.y + p.x * tilt) / ry));
+          // Low-frequency organic undulation breaks geometric ellipse symmetry
+          d += (sin(p.x * 9.5 + p.y * 4.2 + 0.6) * 0.55 + sin(p.x * 18.0 - p.y * 7.5 + 2.3) * 0.45) * uShroudWarp;
+          float env = 1.0 - smoothstep(uShroudFade.x, uShroudFade.y, d);
+
+          if (uShroudBeamStrength > 0.001 && uv.y > uShroudCenter.y - 0.05) {
+            float tBeam = clamp((uv.y - uShroudBeamBot.y) / max(0.01, uShroudBeamTop.y - uShroudBeamBot.y), 0.0, 1.0);
+            float bx = mix(uShroudBeamBot.x, uShroudBeamTop.x, tBeam);
+            float distToBeam = abs(uv.x - bx) * aspect;
+            float beamMask = exp(-(distToBeam * distToBeam) / (0.145 * 0.145));
+            float upperFade = smoothstep(uShroudCenter.y - 0.05, uShroudCenter.y + 0.22, uv.y);
+            float topTaper = 1.0 - smoothstep(0.68, 1.12, uv.y) * 0.42;
+            float corridor = beamMask * upperFade * topTaper * uShroudBeamStrength;
+            // Screen blend merges overhead skylight air smoothly into the hollow dome
+            env = 1.0 - (1.0 - env) * (1.0 - corridor);
+          }
+
+          return clamp(env, 0.0, 1.0);
+        }
+
+        vec3 srgbToLinear(vec3 c) {
+          vec3 clamped = clamp(c, 0.0, 1.0);
+          vec3 low = clamped / 12.92;
+          vec3 high = pow((clamped + 0.055) / 1.055, vec3(2.4));
+          return mix(low, high, step(vec3(0.04045), clamped));
+        }
 
         vec3 acesFilm(vec3 x) {
           const float a = 2.51;
@@ -441,15 +533,43 @@ export class PixelDofPipeline {
           vec3 bloom = texture2D(tBloom, pixelUv).rgb * uBloomStrength;
           vec3 overlay = texture2D(tOverlay, pixelUv).rgb;
 
+          // Darkness Shroud: evaluate low-res 4x4 Bayer steps without clipping smooth high-res overlay beams
+          float shroudQ = 1.0;
+          if (uShroudStrength > 0.001) {
+            vec2 cell = floor(pixelUv * uPixelRes);
+            float env = shroudEnvelope((cell + 0.5) / uPixelRes);
+            float smoothEnv = shroudEnvelope(pixelUv);
+            float v = env * uShroudLevels;
+            float band = floor(v);
+            float threshold = bayer4(cell) + 0.03125;
+            shroudQ = clamp((band + step(threshold, v - band)) / uShroudLevels, 0.0, 1.0);
+            // Gently settle far-corner clearColor / faded outer geometry without dimming the stage or beams
+            finalScene *= mix(1.0, mix(uShroudSceneFloor, 1.0, smoothstep(0.0, 0.55, smoothEnv)), uShroudStrength);
+          }
+
           vec3 hdr = finalScene + bloom + overlay;
 
           // Rich primordial forest filmic color grade (dynamically adapted per time-of-day)
           hdr *= uExposure;
           vec3 mapped = acesFilm(hdr);
 
-          // Split-toning: warm sunlit / sunset / moonlit highlights & deep emerald / plum / indigo shadows
+          // Split-toning: preserve calibrated stage shadow grade on lit geometry, while replacing
+          // flat void lift with our 3-stop perceptually-dithered dark-hollow atmosphere
           float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-          mapped += uGradeShadow * (1.0 - smoothstep(0.0, 0.42, luma));
+          vec3 stageShadow = uGradeShadow * (1.0 - smoothstep(0.0, 0.42, luma));
+          if (uShroudStrength > 0.001) {
+            float worldLuma = dot(acesFilm(finalScene * uExposure), vec3(0.2126, 0.7152, 0.0722));
+            // Keep stage shadowed moss/bark (worldLuma >= 0.014) 100% on calibrated uGradeShadow;
+            // only pure void / fade-zero borders transition smoothly onto the dithered dark bed.
+            float geomShadowT = smoothstep(0.0015, 0.014, worldLuma);
+            vec3 voidSrgb = shroudQ < 0.5
+              ? mix(uShroudFarSrgb, uShroudMidSrgb, shroudQ * 2.0)
+              : mix(uShroudMidSrgb, uShroudNearSrgb, (shroudQ - 0.5) * 2.0);
+            vec3 voidBed = srgbToLinear(voidSrgb) * (1.0 - smoothstep(0.0, 0.22, luma));
+            mapped += mix(stageShadow, mix(voidBed, stageShadow, geomShadowT), uShroudStrength);
+          } else {
+            mapped += stageShadow;
+          }
           mapped += uGradeHighlight * smoothstep(0.48, 0.95, luma);
 
           // Delicate optical macro lens vignette
@@ -637,6 +757,21 @@ export class PixelDofPipeline {
     cu.uGradeShadow.value.copy(this.gradeShadow);
     cu.uGradeHighlight.value.copy(this.gradeHighlight);
     cu.uVignetteMin.value = this.vignetteMin;
+    const sh = this.shroud;
+    cu.uShroudStrength.value = sh.strength;
+    cu.uShroudCenter.value.copy(sh.center);
+    cu.uShroudRadii.value.copy(sh.radii);
+    cu.uShroudTilts.value.copy(sh.tilts);
+    cu.uShroudFade.value.copy(sh.fade);
+    cu.uShroudWarp.value = sh.warp;
+    cu.uShroudLevels.value = Math.max(1, sh.levels);
+    cu.uShroudSceneFloor.value = sh.sceneFloor;
+    cu.uShroudBeamTop.value.copy(sh.beamTop);
+    cu.uShroudBeamBot.value.copy(sh.beamBot);
+    cu.uShroudBeamStrength.value = sh.beamStrength;
+    cu.uShroudFarSrgb.value.copy(sh.farSrgb);
+    cu.uShroudMidSrgb.value.copy(sh.midSrgb);
+    cu.uShroudNearSrgb.value.copy(sh.nearSrgb);
 
     renderer.setRenderTarget(null);
     renderer.render(this.compositeScene, this.quadCamera);

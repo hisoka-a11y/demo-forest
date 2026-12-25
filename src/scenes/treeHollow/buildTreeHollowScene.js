@@ -42,7 +42,11 @@ const LIGHT_MOODS = {
     barkTint: '#aeb4b2',
     leafTint: '#8a887c',
     exposure: 1.05,
-    bloomThreshold: 0.66
+    bloomThreshold: 0.66,
+    // 3-stop perceptual sRGB [0..255] dark-hollow ramp (deep corner -> mid dark -> near-stage air)
+    shroudFarSrgb: [1, 5, 7],
+    shroudMidSrgb: [5, 13, 17],
+    shroudNearSrgb: [13, 19, 18]
   },
   noon: {
     label: '正午清光',
@@ -73,7 +77,11 @@ const LIGHT_MOODS = {
     barkTint: '#a6b2a4',
     leafTint: '#948a76',
     exposure: 1.06,
-    bloomThreshold: 0.68
+    bloomThreshold: 0.68,
+    // Warm dark humus-moss air near the stage/soil -> cool deep pine -> velvet near-black corners
+    shroudFarSrgb: [1, 4, 5],
+    shroudMidSrgb: [6, 13, 13],
+    shroudNearSrgb: [17, 17, 12]
   },
   dusk: {
     label: '黄昏暖金',
@@ -104,7 +112,11 @@ const LIGHT_MOODS = {
     barkTint: '#989e8c',
     leafTint: '#96886c',
     exposure: 1.07,
-    bloomThreshold: 0.64
+    bloomThreshold: 0.64,
+    // Smoky warm plum-umber near warm soil -> muted twilight aubergine -> deep dusk velvet corners
+    shroudFarSrgb: [3, 2, 7],
+    shroudMidSrgb: [11, 8, 16],
+    shroudNearSrgb: [23, 13, 14]
   },
   moon: {
     label: '月光',
@@ -134,8 +146,26 @@ const LIGHT_MOODS = {
     barkTint: '#a2b2c0',
     leafTint: '#64727e',
     exposure: 1.07,
-    bloomThreshold: 0.60
+    bloomThreshold: 0.60,
+    // Misty moonlit slate-blue hugging stage -> deep navy -> midnight velvet corners
+    shroudFarSrgb: [1, 3, 7],
+    shroudMidSrgb: [3, 9, 17],
+    shroudNearSrgb: [8, 14, 23]
   }
+};
+
+// Dithered Darkness Shroud envelope (shared across moods; 3-stop sRGB ramps live in LIGHT_MOODS).
+// Anchored to the heart of the 3D stage (0.04, 0.85, -0.55) so the hollow cavity & skylight corridor
+// drift naturally with ±14° single-finger parallax instead of acting as a screen-locked vignette.
+const SHROUD_ANCHOR = new THREE.Vector3(0.04, 0.85, -0.55);
+const SHROUD_SHAPE = {
+  radii: [0.33, 0.185, 0.205],
+  tilts: [0.22, 0.07],
+  fade: [0.75, 2.35],
+  warp: 0.065,
+  levels: 5,
+  sceneFloor: 0.28,
+  beamStrength: 0.48
 };
 
 /**
@@ -375,6 +405,14 @@ export function buildTreeHollowScene({ canvas }) {
   };
   const lightConfig = { ...DEFAULT_LIGHT_CONFIG };
   let activePipeline = null;
+  // A/B toggle for the dithered darkness shroud (`?shroud=0` boots with it disabled)
+  let shroudEnabled = typeof window === 'undefined'
+    || new URLSearchParams(window.location.search).get('shroud') !== '0';
+  const tmpShroudAnchor = new THREE.Vector3();
+  const tmpShroudBeamTop = new THREE.Vector3();
+  const tmpShroudBeamBot = new THREE.Vector3();
+  const beamCorridorTopWorld = new THREE.Vector3(-0.45, 5.0, -0.49);
+  const beamCorridorBotWorld = new THREE.Vector3(HOLLOW_LAYOUT.poolCenter.x, 0.0, HOLLOW_LAYOUT.poolCenter.z);
   let activeSpotBaseIntensity = LIGHT_MOODS.noon.spotIntensity;
   let activeHotspotBaseIntensity = LIGHT_MOODS.noon.hotspotIntensity;
   let activeBounceBaseIntensity = LIGHT_MOODS.noon.bounceIntensity;
@@ -437,6 +475,18 @@ export function buildTreeHollowScene({ canvas }) {
     forestUniforms.uShadowTint.value.set(...m.shadowTint);
 
     if (activePipeline) {
+      const sh = activePipeline.shroud;
+      sh.strength = shroudEnabled ? 1.0 : 0.0;
+      sh.radii.set(...SHROUD_SHAPE.radii);
+      sh.tilts.set(...SHROUD_SHAPE.tilts);
+      sh.fade.set(...SHROUD_SHAPE.fade);
+      sh.warp = SHROUD_SHAPE.warp;
+      sh.levels = SHROUD_SHAPE.levels;
+      sh.sceneFloor = SHROUD_SHAPE.sceneFloor;
+      sh.beamStrength = SHROUD_SHAPE.beamStrength;
+      sh.farSrgb.set(m.shroudFarSrgb[0] / 255, m.shroudFarSrgb[1] / 255, m.shroudFarSrgb[2] / 255);
+      sh.midSrgb.set(m.shroudMidSrgb[0] / 255, m.shroudMidSrgb[1] / 255, m.shroudMidSrgb[2] / 255);
+      sh.nearSrgb.set(m.shroudNearSrgb[0] / 255, m.shroudNearSrgb[1] / 255, m.shroudNearSrgb[2] / 255);
       activePipeline.clearColor.set(m.clearColor);
       activePipeline.edgeHighlightTint.set(...m.edgeTint);
       activePipeline.gradeShadow.set(...m.gradeShadow);
@@ -468,6 +518,11 @@ export function buildTreeHollowScene({ canvas }) {
     tmpBeamEnd.copy(tmpLandPos).addScaledVector(tmpRayDir, 0.38);
     skylightBeam.setEndpoints(tmpOrigin, tmpBeamEnd);
     skylightBeam.setProfile(lightConfig.beamWidth, lightConfig.beamSpread);
+
+    // Track world-space upper beam entry & landing point so the darkness shroud's skylight corridor follows the beam
+    const tCorridorTop = Math.max(0.0, (5.0 - tmpOrigin.y) / Math.min(-0.1, tmpRayDir.y));
+    beamCorridorTopWorld.copy(tmpOrigin).addScaledVector(tmpRayDir, tCorridorTop);
+    beamCorridorBotWorld.copy(tmpLandPos);
 
     // Position SpotLight slightly behind the visible top aperture along -rayDir
     tmpSpotPos.copy(tmpOrigin).addScaledVector(tmpRayDir, -1.15);
@@ -616,6 +671,13 @@ export function buildTreeHollowScene({ canvas }) {
     applyCameraPose(elapsed);
     if (activePipeline) {
       activePipeline.focusDistance = camera.position.distanceTo(stageFocalPoint);
+      camera.updateMatrixWorld();
+      tmpShroudAnchor.copy(SHROUD_ANCHOR).project(camera);
+      activePipeline.shroud.center.set(tmpShroudAnchor.x * 0.5 + 0.5, tmpShroudAnchor.y * 0.5 + 0.5);
+      tmpShroudBeamTop.copy(beamCorridorTopWorld).project(camera);
+      tmpShroudBeamBot.copy(beamCorridorBotWorld).project(camera);
+      activePipeline.shroud.beamTop.set(tmpShroudBeamTop.x * 0.5 + 0.5, tmpShroudBeamTop.y * 0.5 + 0.5);
+      activePipeline.shroud.beamBot.set(tmpShroudBeamBot.x * 0.5 + 0.5, tmpShroudBeamBot.y * 0.5 + 0.5);
     }
 
     forestUniforms.uTime.value = elapsed;
@@ -653,6 +715,14 @@ export function buildTreeHollowScene({ canvas }) {
     },
     getLightConfig() {
       return { ...lightConfig };
+    },
+    getShroudEnabled() {
+      return shroudEnabled;
+    },
+    setShroudEnabled(enabled) {
+      shroudEnabled = Boolean(enabled);
+      applyLightMood();
+      return shroudEnabled;
     },
     setLightConfig(partial = {}) {
       let moodChanged = false;

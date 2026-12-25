@@ -51,7 +51,9 @@ function bootstrapPortraitHollow() {
   mountTempLightControls({
     getLightConfig: () => activeScene.getLightConfig(),
     setLightConfig: (cfg) => activeScene.setLightConfig(cfg),
-    resetLightConfig: () => activeScene.resetLightConfig()
+    resetLightConfig: () => activeScene.resetLightConfig(),
+    getShroudEnabled: () => activeScene.getShroudEnabled(),
+    setShroudEnabled: (on) => activeScene.setShroudEnabled(on)
   });
 
   function handleResize() {

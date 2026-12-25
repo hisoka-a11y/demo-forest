@@ -2,7 +2,7 @@
  * Temporary collapsible controller for tuning the overhead light source emission position & angle.
  * Self-contained so it can be removed cleanly once lighting direction is locked.
  */
-export function mountTempLightControls({ getLightConfig, setLightConfig, resetLightConfig }) {
+export function mountTempLightControls({ getLightConfig, setLightConfig, resetLightConfig, getShroudEnabled, setShroudEnabled }) {
   const host = document.createElement('aside');
   host.className = 'temp-light-ctrl';
   host.setAttribute('aria-label', '临时光源控制器');
@@ -39,6 +39,9 @@ export function mountTempLightControls({ getLightConfig, setLightConfig, resetLi
           .map((m) => `<button type="button" class="tlc-btn tlc-mood-btn" data-mood="${m.key}">${m.label}</button>`)
           .join('')}
       </div>
+      ${typeof setShroudEnabled === 'function'
+        ? `<button type="button" class="tlc-btn tlc-shroud-btn" data-action="shroud"></button>`
+        : ''}
       ${controlsSpec
         .map(
           (c) => `
@@ -72,6 +75,19 @@ export function mountTempLightControls({ getLightConfig, setLightConfig, resetLi
   const copyBtn = host.querySelector('[data-action="copy"]');
   const readoutEl = host.querySelector('[data-readout]');
   const moodBtns = Array.from(host.querySelectorAll('[data-mood]'));
+  const shroudBtn = host.querySelector('[data-action="shroud"]');
+
+  function syncShroudBtn() {
+    if (!shroudBtn) return;
+    const on = Boolean(getShroudEnabled?.());
+    shroudBtn.textContent = on ? '暗部包裹：开（点击对比）' : '暗部包裹：关（点击对比）';
+    shroudBtn.classList.toggle('is-active', on);
+  }
+  shroudBtn?.addEventListener('click', () => {
+    setShroudEnabled(!getShroudEnabled());
+    syncShroudBtn();
+  });
+  syncShroudBtn();
 
   const inputs = new Map();
   const outputs = new Map();
