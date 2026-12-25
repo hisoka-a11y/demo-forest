@@ -27,7 +27,7 @@ const LIGHT_MOODS = {
     bounceColor: '#86baa6',
     bounceIntensity: 6.4,
     stageBounceColor: '#7ea4a4',
-    stageBounceIntensity: 8.6,
+    stageBounceIntensity: 11.4,
     hemiSky: '#1e4248',
     hemiGround: '#040a0c',
     hemiIntensity: 0.13,
@@ -49,58 +49,60 @@ const LIGHT_MOODS = {
     beamCore: '#fffef6',
     beamMid: '#e6f4dc',
     beamEdge: '#86bda8',
-    beamIntensity: 1.06,
-    spotColor: '#f5f2dc',
+    beamIntensity: 1.08,
+    spotColor: '#f4f4e0',
     spotIntensity: 58,
-    hotspotColor: '#fff9e0',
-    hotspotIntensity: 60,
-    bounceColor: '#9ec278',
-    bounceIntensity: 7.0,
-    stageBounceColor: '#a8926e',
-    stageBounceIntensity: 9.2,
-    hemiSky: '#112520',
-    hemiGround: '#030706',
-    hemiIntensity: 0.085,
-    clearColor: '#030807',
-    fogSunColor: '#0e1b17',
-    shadowTint: [0.0012, 0.0034, 0.0038],
-    edgeTint: [1.04, 1.00, 0.76],
-    gradeShadow: [-0.004, 0.005, 0.008],
-    gradeHighlight: [0.014, 0.011, 0.001],
-    floorTint: '#c8b8a4',
-    mossTint: '#9ca88e',
-    barkTint: '#c4ae96',
-    leafTint: '#968670',
+    hotspotColor: '#fffbe4',
+    hotspotIntensity: 62,
+    bounceColor: '#98be86',
+    bounceIntensity: 7.2,
+    // Daytime canopy-filtered sage-neutral fill (neutralizes bark's warm orange overshoot so noon never reads as campfire)
+    stageBounceColor: '#92ae98',
+    stageBounceIntensity: 12.2,
+    hemiSky: '#163027',
+    hemiGround: '#040907',
+    hemiIntensity: 0.115,
+    clearColor: '#040a08',
+    fogSunColor: '#10211b',
+    shadowTint: [0.0014, 0.0040, 0.0044],
+    edgeTint: [1.02, 1.02, 0.82],
+    gradeShadow: [-0.005, 0.006, 0.009],
+    gradeHighlight: [0.011, 0.012, 0.003],
+    floorTint: '#beb8aa',
+    mossTint: '#9eae92',
+    barkTint: '#a6b2a4',
+    leafTint: '#948a76',
     exposure: 1.06,
     bloomThreshold: 0.68
   },
   dusk: {
     label: '黄昏暖金',
-    beamCore: '#fff2c8',
-    beamMid: '#f4be6c',
-    beamEdge: '#8a6870',
+    beamCore: '#fff4cc',
+    beamMid: '#f2c978',
+    beamEdge: '#8c7672',
     beamIntensity: 1.15,
-    spotColor: '#f4ba6a',
+    spotColor: '#f5ce7c',
     spotIntensity: 58,
-    hotspotColor: '#ffdc92',
+    hotspotColor: '#ffe59c',
     hotspotIntensity: 66,
-    bounceColor: '#b89452',
-    bounceIntensity: 6.6,
-    stageBounceColor: '#8e7c82',
-    stageBounceIntensity: 8.6,
-    hemiSky: '#282038',
-    hemiGround: '#07050b',
+    bounceColor: '#bda35c',
+    bounceIntensity: 6.8,
+    // Warm olive-gold bounce paired with twilight indigo shadows avoids crimson/burgundy cast on warm bark
+    stageBounceColor: '#9c9a7c',
+    stageBounceIntensity: 11.4,
+    hemiSky: '#242038',
+    hemiGround: '#06050c',
     hemiIntensity: 0.12,
-    clearColor: '#07060c',
-    fogSunColor: '#22181c',
-    shadowTint: [0.0022, 0.0018, 0.0054],
-    edgeTint: [1.18, 0.86, 0.48],
-    gradeShadow: [0.003, -0.002, 0.015],
-    gradeHighlight: [0.026, 0.012, -0.012],
-    floorTint: '#c0ac9c',
-    mossTint: '#a6a27e',
-    barkTint: '#a29492',
-    leafTint: '#9a846a',
+    clearColor: '#06060d',
+    fogSunColor: '#201a1e',
+    shadowTint: [0.0016, 0.0020, 0.0054],
+    edgeTint: [1.12, 1.00, 0.56],
+    gradeShadow: [-0.001, 0.000, 0.015],
+    gradeHighlight: [0.020, 0.017, -0.011],
+    floorTint: '#b8b098',
+    mossTint: '#a4a47e',
+    barkTint: '#989e8c',
+    leafTint: '#96886c',
     exposure: 1.07,
     bloomThreshold: 0.64
   },
@@ -117,7 +119,7 @@ const LIGHT_MOODS = {
     bounceColor: '#4e88a2',
     bounceIntensity: 6.2,
     stageBounceColor: '#6694b4',
-    stageBounceIntensity: 9.8,
+    stageBounceIntensity: 12.6,
     hemiSky: '#12263c',
     hemiGround: '#02060b',
     hemiIntensity: 0.12,
@@ -352,10 +354,11 @@ export function buildTreeHollowScene({ canvas }) {
   floorBounce.position.set(HOLLOW_LAYOUT.poolCenter.x, 0.82, HOLLOW_LAYOUT.poolCenter.z + 0.10);
   worldScene.add(floorBounce);
 
-  // Layer 3B: Dedicated Stage Bounce GI illuminating the Chapter-1 vertical root-bark alcove
-  // Decoupled from overhead sunbeam width/height so slender natural shafts can coexist with a legible root stage
-  const alcoveStageBounce = new THREE.PointLight('#bfa272', 10.6, 7.6, 1.45);
-  alcoveStageBounce.position.set(0.06, 1.48, 0.35);
+  // Layer 3B: Dedicated Stage Bounce GI illuminating the Chapter-1 vertical root-bark stage
+  // Positioned higher & aligned with the overhead skylight vector so ancient bark reads as
+  // top-lit daytime forest shelter (never a low center-floor campfire radiating outward).
+  const alcoveStageBounce = new THREE.PointLight('#92ae98', 12.2, 9.2, 1.32);
+  alcoveStageBounce.position.set(-0.18, 2.55, 0.72);
   worldScene.add(alcoveStageBounce);
 
   // 4. Single Volumetric Shaft of Light in High-Res Overlay Pass (decoupled from stage GI)
@@ -499,7 +502,7 @@ export function buildTreeHollowScene({ canvas }) {
     floorBounce.distance = 6.8;
     floorBounce.intensity = activeBounceBaseIntensity * lightConfig.stageBounce;
 
-    alcoveStageBounce.position.set(clampedBounceX * 0.45, 1.48, 0.35 + clampedBounceZ * 0.2);
+    alcoveStageBounce.position.set(clampedBounceX * 0.45 - 0.18, 2.55, 0.72 + clampedBounceZ * 0.16);
     alcoveStageBounce.intensity = activeStageBounceBaseIntensity * lightConfig.stageBounce;
 
     // Sync shader sun direction and hero light pool with the active beam vector

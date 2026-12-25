@@ -409,6 +409,12 @@ export function createGnarledRootFlareGeometry({
     return THREE.MathUtils.lerp(radii[idx], radii[idx + 1], s);
   }
 
+  const avgRadius = radii.reduce((acc, r) => acc + r, 0) / radii.length;
+  // Target ~0.34 texture repeats/m on both axes so flanking roots share 1:1 square pixel-cluster
+  // density with the rear alcove wall (~0.28/m, slightly further from camera) and humus floor.
+  const uWrapSpan = Math.max(0.11, 2 * Math.PI * avgRadius * (0.34 / 2.8));
+  const vPerMeter = 0.34 / 2.3;
+
   const vertCount = (tubularSegments + 1) * (radialSegments + 1);
   const positions = new Float32Array(vertCount * 3);
   const uvs = new Float32Array(vertCount * 2);
@@ -419,7 +425,7 @@ export function createGnarledRootFlareGeometry({
   const T = new THREE.Vector3();
   const N = new THREE.Vector3();
   const B = new THREE.Vector3();
-  const upRef = new THREE.Vector3();
+  const seamHint = new THREE.Vector3(0, -0.55, -0.85).normalize();
   const radial = new THREE.Vector3();
   const toPool = new THREE.Vector3();
 
@@ -432,9 +438,10 @@ export function createGnarledRootFlareGeometry({
     curve.getTangentAt(t, T).normalize();
 
     if (i === 0) {
-      if (Math.abs(T.y) < 0.9) upRef.set(0, 1, 0);
-      else upRef.set(0, 0, 1);
-      N.crossVectors(T, upRef).normalize();
+      // Anchor theta=0 UV seam on the back/underside facing away from camera & into soil
+      N.copy(seamHint).addScaledVector(T, -seamHint.dot(T));
+      if (N.lengthSq() < 0.0001) N.set(0, 0, -1).cross(T);
+      N.normalize();
       B.crossVectors(N, T).normalize();
     } else {
       // Parallel-transport previous normal N onto plane perpendicular to new tangent T
@@ -472,8 +479,8 @@ export function createGnarledRootFlareGeometry({
       positions[ptr + 1] = y;
       positions[ptr + 2] = z;
 
-      uvs[uvPtr] = v * 0.72;
-      uvs[uvPtr + 1] = t * (curveLen * 0.34);
+      uvs[uvPtr] = v * uWrapSpan;
+      uvs[uvPtr + 1] = t * (curveLen * vPerMeter);
 
       // Keep top negative space dark while lifting upward-facing horizontal knees & pool-facing flanks
       const heightFade = 1.0 - smoothstep(1.20, 3.25, y);
@@ -571,7 +578,8 @@ export function createForegroundThresholdRootGeometry() {
 
     for (let iv = 0; iv <= segsRadial; iv++) {
       const v = iv / segsRadial;
-      const ang = iv === segsRadial ? 0 : v * Math.PI * 2;
+      // Anchor UV seam on the buried -Y underside so the visible top bark crest uses 1:1 square texels
+      const ang = -Math.PI * 0.5 + (iv === segsRadial ? 0 : v * Math.PI * 2);
       const ca = Math.cos(ang);
       const sa = Math.sin(ang);
 
@@ -594,8 +602,9 @@ export function createForegroundThresholdRootGeometry() {
       positions[ptr + 1] = y;
       positions[ptr + 2] = z;
 
-      uvs[uvPtr] = v * 0.7;
-      uvs[uvPtr + 1] = u * 1.4;
+      // 1:1 square pixel-cluster density matching rear alcove wall & humus floor
+      uvs[uvPtr] = v * 0.12;
+      uvs[uvPtr + 1] = u * 0.36;
 
       // Subtle warm aged-timber crest along upper-inner spine; lower camera-facing belly fades to void
       const topCrest = smoothstep(0.18, 0.82, radial.y);
