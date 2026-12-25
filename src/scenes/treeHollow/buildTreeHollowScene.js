@@ -5,35 +5,44 @@ import {
   HOLLOW_LAYOUT,
   sampleHollowFloorHeight,
   createHollowFloorGeometry,
+  createHollowMossMantleGeometry,
   createAlcoveBackWallGeometry,
-  createRootButtressRibGeometry
+  createGnarledRootFlareGeometry,
+  createForegroundThresholdRootGeometry,
+  createHalfTuckedDryLeafGeometry
 } from './hollowGeometry.js';
 import { createHollowSkylightBeam } from './skylightBeam.js';
 
 const LIGHT_MOODS = {
   dawn: {
     label: '清晨',
-    beamCore: '#fff6ea',
-    beamMid: '#cce6e0',
-    beamEdge: '#68a2ae',
-    beamIntensity: 1.0,
-    spotColor: '#ffebd2',
-    spotIntensity: 56,
-    hotspotColor: '#fff5e4',
-    hotspotIntensity: 48,
-    bounceColor: '#8cb699',
-    bounceIntensity: 6.2,
-    stageBounceColor: '#9eb6a4',
-    stageBounceIntensity: 8.8,
-    hemiSky: '#152b30',
-    hemiGround: '#04080a',
-    hemiIntensity: 0.09,
-    clearColor: '#040a0c',
-    fogSunColor: '#122226',
-    shadowTint: [0.0014, 0.0036, 0.0050],
-    edgeTint: [1.04, 0.94, 0.78],
-    gradeShadow: [-0.004, 0.006, 0.012],
-    gradeHighlight: [0.016, 0.010, 0.000]
+    beamCore: '#fff1dc',
+    beamMid: '#c6e8e0',
+    beamEdge: '#5c9aa6',
+    beamIntensity: 1.08,
+    spotColor: '#f6e2ca',
+    spotIntensity: 54,
+    hotspotColor: '#ffebd0',
+    hotspotIntensity: 52,
+    bounceColor: '#86baa6',
+    bounceIntensity: 6.4,
+    stageBounceColor: '#7ea4a4',
+    stageBounceIntensity: 8.6,
+    hemiSky: '#1e4248',
+    hemiGround: '#040a0c',
+    hemiIntensity: 0.13,
+    clearColor: '#040c0e',
+    fogSunColor: '#152a2e',
+    shadowTint: [0.0020, 0.0052, 0.0066],
+    edgeTint: [1.08, 0.96, 0.82],
+    gradeShadow: [-0.006, 0.009, 0.016],
+    gradeHighlight: [0.018, 0.011, 0.002],
+    floorTint: '#b8bcb6',
+    mossTint: '#92aba0',
+    barkTint: '#aeb4b2',
+    leafTint: '#8a887c',
+    exposure: 1.05,
+    bloomThreshold: 0.66
   },
   noon: {
     label: '正午清光',
@@ -43,69 +52,87 @@ const LIGHT_MOODS = {
     beamIntensity: 1.06,
     spotColor: '#f5f2dc',
     spotIntensity: 58,
-    hotspotColor: '#fff8dc',
-    hotspotIntensity: 56,
-    bounceColor: '#a6ca7c',
-    bounceIntensity: 7.2,
-    stageBounceColor: '#bfa272',
-    stageBounceIntensity: 10.6,
+    hotspotColor: '#fff9e0',
+    hotspotIntensity: 60,
+    bounceColor: '#9ec278',
+    bounceIntensity: 7.0,
+    stageBounceColor: '#a8926e',
+    stageBounceIntensity: 9.2,
     hemiSky: '#112520',
     hemiGround: '#030706',
-    hemiIntensity: 0.08,
+    hemiIntensity: 0.085,
     clearColor: '#030807',
     fogSunColor: '#0e1b17',
-    shadowTint: [0.0012, 0.0032, 0.0036],
-    edgeTint: [1.04, 1.0, 0.76],
-    gradeShadow: [-0.004, 0.005, 0.007],
-    gradeHighlight: [0.013, 0.011, 0.001]
+    shadowTint: [0.0012, 0.0034, 0.0038],
+    edgeTint: [1.04, 1.00, 0.76],
+    gradeShadow: [-0.004, 0.005, 0.008],
+    gradeHighlight: [0.014, 0.011, 0.001],
+    floorTint: '#c8b8a4',
+    mossTint: '#9ca88e',
+    barkTint: '#c4ae96',
+    leafTint: '#968670',
+    exposure: 1.06,
+    bloomThreshold: 0.68
   },
   dusk: {
     label: '黄昏暖金',
-    beamCore: '#ffebb8',
-    beamMid: '#e8a862',
-    beamEdge: '#7d625c',
-    beamIntensity: 1.08,
-    spotColor: '#f2b86d',
-    spotIntensity: 60,
-    hotspotColor: '#ffe09c',
-    hotspotIntensity: 60,
-    bounceColor: '#ba894c',
-    bounceIntensity: 7.0,
-    stageBounceColor: '#c9864c',
-    stageBounceIntensity: 11.2,
-    hemiSky: '#1e1a28',
-    hemiGround: '#060408',
-    hemiIntensity: 0.085,
-    clearColor: '#060609',
-    fogSunColor: '#1f1614',
-    shadowTint: [0.0024, 0.0020, 0.0042],
-    edgeTint: [1.14, 0.84, 0.48],
-    gradeShadow: [0.004, -0.002, 0.010],
-    gradeHighlight: [0.026, 0.010, -0.012]
+    beamCore: '#fff2c8',
+    beamMid: '#f4be6c',
+    beamEdge: '#8a6870',
+    beamIntensity: 1.15,
+    spotColor: '#f4ba6a',
+    spotIntensity: 58,
+    hotspotColor: '#ffdc92',
+    hotspotIntensity: 66,
+    bounceColor: '#b89452',
+    bounceIntensity: 6.6,
+    stageBounceColor: '#8e7c82',
+    stageBounceIntensity: 8.6,
+    hemiSky: '#282038',
+    hemiGround: '#07050b',
+    hemiIntensity: 0.12,
+    clearColor: '#07060c',
+    fogSunColor: '#22181c',
+    shadowTint: [0.0022, 0.0018, 0.0054],
+    edgeTint: [1.18, 0.86, 0.48],
+    gradeShadow: [0.003, -0.002, 0.015],
+    gradeHighlight: [0.026, 0.012, -0.012],
+    floorTint: '#c0ac9c',
+    mossTint: '#a6a27e',
+    barkTint: '#a29492',
+    leafTint: '#9a846a',
+    exposure: 1.07,
+    bloomThreshold: 0.64
   },
   moon: {
     label: '月光',
-    beamCore: '#eaf5ff',
-    beamMid: '#96c4e8',
-    beamEdge: '#447699',
-    beamIntensity: 0.94,
-    spotColor: '#9ec8f0',
-    spotIntensity: 44,
-    hotspotColor: '#dcefff',
-    hotspotIntensity: 42,
-    bounceColor: '#548ca6',
-    bounceIntensity: 5.4,
+    beamCore: '#eef7ff',
+    beamMid: '#8ec2e6',
+    beamEdge: '#3d6f8e',
+    beamIntensity: 1.02,
+    spotColor: '#9ac6ee',
+    spotIntensity: 50,
+    hotspotColor: '#dff0ff',
+    hotspotIntensity: 54,
+    bounceColor: '#4e88a2',
+    bounceIntensity: 6.2,
     stageBounceColor: '#6694b4',
-    stageBounceIntensity: 7.6,
-    hemiSky: '#0d1d2e',
-    hemiGround: '#020509',
-    hemiIntensity: 0.09,
-    clearColor: '#02060a',
-    fogSunColor: '#0a1826',
-    shadowTint: [0.0010, 0.0028, 0.0058],
-    edgeTint: [0.76, 0.92, 1.14],
-    gradeShadow: [-0.004, 0.004, 0.014],
-    gradeHighlight: [-0.006, 0.006, 0.020]
+    stageBounceIntensity: 9.8,
+    hemiSky: '#12263c',
+    hemiGround: '#02060b',
+    hemiIntensity: 0.12,
+    clearColor: '#02070d',
+    fogSunColor: '#0b1b2b',
+    shadowTint: [0.0012, 0.0032, 0.0066],
+    edgeTint: [0.74, 0.92, 1.16],
+    gradeShadow: [-0.006, 0.003, 0.016],
+    gradeHighlight: [-0.004, 0.008, 0.022],
+    floorTint: '#9eb0be',
+    mossTint: '#7e9da0',
+    barkTint: '#a2b2c0',
+    leafTint: '#64727e',
+    exposure: 1.07,
+    bloomThreshold: 0.60
   }
 };
 
@@ -142,22 +169,34 @@ export function buildTreeHollowScene({ canvas }) {
 
   // 1. Textures & HD-2D Pixel Materials
   const textures = createHollowTextures();
-  disposables.push(textures.alcoveBark, textures.hollowFloor);
+  disposables.push(textures.alcoveBark, textures.hollowHumus, textures.hollowMoss, textures.dryLeaf);
 
   const floorMat = createPixelForestMaterial({
-    map: textures.hollowFloor,
-    color: '#cfd4be',
+    map: textures.hollowHumus,
+    color: '#cbbba6',
     vertexColors: true,
-    dappleStrength: 0.08,
+    dappleStrength: 0.06,
     celSteps: 4.0,
     rimStrength: 0.0,
     fogScale: 0.40
   });
   disposables.push(floorMat);
 
+  const mossMat = createPixelForestMaterial({
+    map: textures.hollowMoss,
+    color: '#9ca88e',
+    vertexColors: true,
+    mossEdgeCutout: true,
+    dappleStrength: 0.10,
+    celSteps: 4.0,
+    rimStrength: 0.0,
+    fogScale: 0.40
+  });
+  disposables.push(mossMat);
+
   const alcoveBarkMat = createPixelForestMaterial({
     map: textures.alcoveBark,
-    color: '#c9b39a',
+    color: '#cbb49b',
     vertexColors: true,
     dappleStrength: 0.0,
     celSteps: 4.0,
@@ -166,12 +205,35 @@ export function buildTreeHollowScene({ canvas }) {
   });
   disposables.push(alcoveBarkMat);
 
-  // 2. Sculpted Floor + Shadowed Root-Bark Rear Alcove
+  const dryLeafMat = createPixelForestMaterial({
+    map: textures.dryLeaf,
+    color: '#968670',
+    emissiveIntensity: 0.0,
+    vertexColors: true,
+    alphaTest: 0.45,
+    side: THREE.DoubleSide,
+    foliageDome: true,
+    subsurface: 0.08,
+    dappleStrength: 0.06,
+    celSteps: 4.0,
+    rimStrength: 0.0,
+    fogScale: 0.40
+  });
+  disposables.push(dryLeafMat);
+
+  // 2. Double-Layer Floor (Humus Underbed + 3D Moss Cushions) & Asymmetric Root Alcove
   const floorGeo = createHollowFloorGeometry();
   disposables.push(floorGeo);
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.receiveShadow = true;
   worldScene.add(floorMesh);
+
+  const mossGeo = createHollowMossMantleGeometry();
+  disposables.push(mossGeo);
+  const mossCushionMesh = new THREE.Mesh(mossGeo, mossMat);
+  mossCushionMesh.castShadow = false;
+  mossCushionMesh.receiveShadow = true;
+  worldScene.add(mossCushionMesh);
 
   const backWallGeo = createAlcoveBackWallGeometry();
   disposables.push(backWallGeo);
@@ -180,38 +242,82 @@ export function buildTreeHollowScene({ canvas }) {
   backWallMesh.receiveShadow = true;
   worldScene.add(backWallMesh);
 
-  // Two asymmetric gnarled flank root ribs create subtle overlapping 3D depth and parallax
-  const leftRibGeo = createRootButtressRibGeometry({
-    baseX: -1.36,
-    baseZ: -0.96,
-    topX: -1.98,
-    topZ: -1.90,
-    height: 5.5,
-    baseRadius: 0.44,
-    topRadius: 0.22,
-    seed: 1.7
+  // Asymmetric spine-driven diagonal root flares break the old vertical twin-post silhouette
+  const leftHeroRootGeo = createGnarledRootFlareGeometry({
+    points: [
+      [-2.05, 3.05, -1.72],
+      [-1.62, 1.55, -1.16],
+      [-1.38, 0.36, -0.58],
+      [-1.26, sampleHollowFloorHeight(-1.26, 0.06) + 0.16, 0.06],
+      [-1.02, sampleHollowFloorHeight(-1.02, 0.62) + 0.10, 0.62],
+      [-0.68, sampleHollowFloorHeight(-0.68, 0.96) - 0.14, 0.96]
+    ],
+    radii: [0.22, 0.29, 0.33, 0.24, 0.16, 0.09],
+    fluteScale: 0.16,
+    seed: 1.7,
+    lightBias: 1.08
   });
-  const rightRibGeo = createRootButtressRibGeometry({
-    baseX: 1.50,
-    baseZ: -0.90,
-    topX: 2.10,
-    topZ: -1.84,
-    height: 5.6,
-    baseRadius: 0.40,
-    topRadius: 0.20,
-    seed: 4.9
+  const rightAlcoveRootGeo = createGnarledRootFlareGeometry({
+    points: [
+      [2.05, 2.75, -1.72],
+      [1.72, 1.38, -1.26],
+      [1.42, 0.42, -0.82],
+      [1.28, sampleHollowFloorHeight(1.28, -0.32) + 0.11, -0.32],
+      [1.16, sampleHollowFloorHeight(1.16, 0.08) - 0.13, 0.08]
+    ],
+    radii: [0.16, 0.22, 0.24, 0.17, 0.09],
+    fluteScale: 0.14,
+    seed: 4.9,
+    lightBias: 0.94
   });
-  disposables.push(leftRibGeo, rightRibGeo);
+  const rightLowSpurGeo = createGnarledRootFlareGeometry({
+    points: [
+      [2.22, 0.95, -0.52],
+      [1.82, 0.42, -0.06],
+      [1.52, sampleHollowFloorHeight(1.52, 0.32) + 0.09, 0.32],
+      [1.26, sampleHollowFloorHeight(1.26, 0.72) - 0.12, 0.72]
+    ],
+    radii: [0.17, 0.18, 0.13, 0.07],
+    fluteScale: 0.13,
+    seed: 8.3,
+    lightBias: 0.88
+  });
+  disposables.push(leftHeroRootGeo, rightAlcoveRootGeo, rightLowSpurGeo);
 
-  const leftRibMesh = new THREE.Mesh(leftRibGeo, alcoveBarkMat);
-  leftRibMesh.castShadow = true;
-  leftRibMesh.receiveShadow = true;
-  worldScene.add(leftRibMesh);
+  const leftHeroRootMesh = new THREE.Mesh(leftHeroRootGeo, alcoveBarkMat);
+  leftHeroRootMesh.castShadow = true;
+  leftHeroRootMesh.receiveShadow = true;
+  worldScene.add(leftHeroRootMesh);
 
-  const rightRibMesh = new THREE.Mesh(rightRibGeo, alcoveBarkMat);
-  rightRibMesh.castShadow = true;
-  rightRibMesh.receiveShadow = true;
-  worldScene.add(rightRibMesh);
+  const rightAlcoveRootMesh = new THREE.Mesh(rightAlcoveRootGeo, alcoveBarkMat);
+  rightAlcoveRootMesh.castShadow = true;
+  rightAlcoveRootMesh.receiveShadow = true;
+  worldScene.add(rightAlcoveRootMesh);
+
+  const rightLowSpurMesh = new THREE.Mesh(rightLowSpurGeo, alcoveBarkMat);
+  rightLowSpurMesh.castShadow = true;
+  rightLowSpurMesh.receiveShadow = true;
+  worldScene.add(rightLowSpurMesh);
+
+  // Asymmetric foreground creeping root toe anchors the lower threshold border with a subtle wood-grain crest
+  const foregroundRootGeo = createForegroundThresholdRootGeometry();
+  disposables.push(foregroundRootGeo);
+  const foregroundRootMesh = new THREE.Mesh(foregroundRootGeo, alcoveBarkMat);
+  foregroundRootMesh.castShadow = false;
+  foregroundRootMesh.receiveShadow = true;
+  worldScene.add(foregroundRootMesh);
+
+  // Single half-tucked curled dry leaf at the right twilight moss border as a ~3cm micro-scale anchor
+  const dryLeafGeo = createHalfTuckedDryLeafGeometry(0.42, 0.62);
+  disposables.push(dryLeafGeo);
+  const dryLeafMesh = new THREE.Mesh(dryLeafGeo, dryLeafMat);
+  dryLeafMesh.castShadow = false;
+  dryLeafMesh.receiveShadow = true;
+  const leafBaseX = 0.88;
+  const leafBaseZ = 0.48;
+  dryLeafMesh.position.set(leafBaseX, sampleHollowFloorHeight(leafBaseX, leafBaseZ) + 0.016, leafBaseZ);
+  dryLeafMesh.rotation.set(0.02, 0.48, -0.05);
+  worldScene.add(dryLeafMesh);
 
   // 3. Minimal Chiaroscuro Lighting Rig
   const ambientHemi = new THREE.HemisphereLight('#0f221c', '#030605', 0.08);
@@ -243,13 +349,13 @@ export function buildTreeHollowScene({ canvas }) {
 
   // Layer 3A: Soft floor-clearing moss bounce lifting lower root toes & surrounding moss apron
   const floorBounce = new THREE.PointLight('#a6ca7c', 7.2, 6.8, 1.52);
-  floorBounce.position.set(HOLLOW_LAYOUT.poolCenter.x, 0.82, HOLLOW_LAYOUT.poolCenter.z - 0.18);
+  floorBounce.position.set(HOLLOW_LAYOUT.poolCenter.x, 0.82, HOLLOW_LAYOUT.poolCenter.z + 0.10);
   worldScene.add(floorBounce);
 
   // Layer 3B: Dedicated Stage Bounce GI illuminating the Chapter-1 vertical root-bark alcove
   // Decoupled from overhead sunbeam width/height so slender natural shafts can coexist with a legible root stage
   const alcoveStageBounce = new THREE.PointLight('#bfa272', 10.6, 7.6, 1.45);
-  alcoveStageBounce.position.set(0.06, 2.05, 0.32);
+  alcoveStageBounce.position.set(0.06, 1.48, 0.35);
   worldScene.add(alcoveStageBounce);
 
   // 4. Single Volumetric Shaft of Light in High-Res Overlay Pass (decoupled from stage GI)
@@ -317,6 +423,11 @@ export function buildTreeHollowScene({ canvas }) {
     ambientHemi.groundColor.set(m.hemiGround);
     ambientHemi.intensity = m.hemiIntensity;
 
+    floorMat.color.set(m.floorTint);
+    mossMat.color.set(m.mossTint);
+    alcoveBarkMat.color.set(m.barkTint);
+    dryLeafMat.color.set(m.leafTint);
+
     forestUniforms.uFogLowColor.value.set(m.clearColor);
     forestUniforms.uFogHighColor.value.set(m.clearColor);
     forestUniforms.uFogSunColor.value.set(m.fogSunColor);
@@ -327,6 +438,8 @@ export function buildTreeHollowScene({ canvas }) {
       activePipeline.edgeHighlightTint.set(...m.edgeTint);
       activePipeline.gradeShadow.set(...m.gradeShadow);
       activePipeline.gradeHighlight.set(...m.gradeHighlight);
+      activePipeline.exposure = m.exposure;
+      activePipeline.bloomThreshold = m.bloomThreshold;
     }
   }
 
@@ -382,11 +495,11 @@ export function buildTreeHollowScene({ canvas }) {
     const poolScale = bundleBottomR / 1.06;
     const clampedBounceX = THREE.MathUtils.clamp(tmpLandPos.x, -1.2, 1.2);
     const clampedBounceZ = THREE.MathUtils.clamp(tmpLandPos.z, -0.8, 0.9);
-    floorBounce.position.set(clampedBounceX, tmpLandPos.y + 0.82, clampedBounceZ - 0.18);
+    floorBounce.position.set(clampedBounceX, tmpLandPos.y + 0.82, clampedBounceZ + 0.10);
     floorBounce.distance = 6.8;
     floorBounce.intensity = activeBounceBaseIntensity * lightConfig.stageBounce;
 
-    alcoveStageBounce.position.set(clampedBounceX * 0.45, 2.05, 0.32 + clampedBounceZ * 0.2);
+    alcoveStageBounce.position.set(clampedBounceX * 0.45, 1.48, 0.35 + clampedBounceZ * 0.2);
     alcoveStageBounce.intensity = activeStageBounceBaseIntensity * lightConfig.stageBounce;
 
     // Sync shader sun direction and hero light pool with the active beam vector
@@ -399,11 +512,12 @@ export function buildTreeHollowScene({ canvas }) {
   applyLightMood();
   applyLightConfig();
 
-  // 5. Portrait 9:16 Telephoto Camera & Gentle Single-Finger Parallax Drag (±14° yaw, ±6° pitch)
-  const camera = new THREE.PerspectiveCamera(38, 9 / 16, 0.3, 60);
-  const baseTarget = new THREE.Vector3(0.0, 2.15, -0.25);
-  const baseDistance = 12.2;
-  const basePitch = 0.105;
+  // 5. Portrait 9:16 Macro-Telephoto Camera & Gentle Single-Finger Parallax Drag (±14° yaw, oblique macro pitch)
+  const camera = new THREE.PerspectiveCamera(36, 9 / 16, 0.3, 60);
+  const baseTarget = new THREE.Vector3(0.04, 1.58, -0.08);
+  const stageFocalPoint = new THREE.Vector3(HOLLOW_LAYOUT.poolCenter.x, 0.12, HOLLOW_LAYOUT.poolCenter.z + 0.06);
+  const baseDistance = 10.6;
+  const basePitch = 0.245;
   let targetYaw = 0;
   let targetPitch = 0;
   let currentYaw = 0;
@@ -431,7 +545,7 @@ export function buildTreeHollowScene({ canvas }) {
     lastY = e.clientY;
 
     targetYaw = THREE.MathUtils.clamp(targetYaw - dx * 0.0022, -0.24, 0.24);
-    targetPitch = THREE.MathUtils.clamp(targetPitch + dy * 0.0016, -0.09, 0.11);
+    targetPitch = THREE.MathUtils.clamp(targetPitch + dy * 0.0016, -0.08, 0.10);
   }
 
   function onPointerUp(e) {
@@ -470,14 +584,14 @@ export function buildTreeHollowScene({ canvas }) {
 
   function configurePipeline(pipeline) {
     activePipeline = pipeline;
-    pipeline.focusDistance = 12.2;
-    pipeline.focusRange = 6.8;
-    pipeline.dofStrength = 0.35;
+    pipeline.focusDistance = camera.position.distanceTo(stageFocalPoint);
+    pipeline.focusRange = 3.8;
+    pipeline.dofStrength = 0.44;
     pipeline.tiltStrength = 0.0;
-    pipeline.bloomThreshold = 0.66;
-    pipeline.bloomStrength = 0.64;
+    pipeline.bloomThreshold = 0.68;
+    pipeline.bloomStrength = 0.60;
     pipeline.bloomBoost = 1.0;
-    pipeline.exposure = 1.08;
+    pipeline.exposure = 1.06;
     pipeline.vignetteMin = 0.56;
     pipeline.sunDir.copy(forestUniforms.uSunDir.value);
     pipeline.celestialPresence = 1.0;
@@ -497,6 +611,9 @@ export function buildTreeHollowScene({ canvas }) {
     currentYaw += (targetYaw - currentYaw) * damp;
     currentPitch += (targetPitch - currentPitch) * damp;
     applyCameraPose(elapsed);
+    if (activePipeline) {
+      activePipeline.focusDistance = camera.position.distanceTo(stageFocalPoint);
+    }
 
     forestUniforms.uTime.value = elapsed;
     skylightBeam.uniforms.uTime.value = elapsed;
@@ -529,7 +646,7 @@ export function buildTreeHollowScene({ canvas }) {
     update,
     setViewAngles(yaw, pitch) {
       targetYaw = THREE.MathUtils.clamp(yaw, -0.24, 0.24);
-      targetPitch = THREE.MathUtils.clamp(pitch, -0.09, 0.11);
+      targetPitch = THREE.MathUtils.clamp(pitch, -0.08, 0.10);
     },
     getLightConfig() {
       return { ...lightConfig };

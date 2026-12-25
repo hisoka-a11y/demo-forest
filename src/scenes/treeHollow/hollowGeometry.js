@@ -8,7 +8,7 @@ import { fbm2D, ridged2D, fbm3D } from '../../utils/noise.js';
 export const HOLLOW_LAYOUT = {
   floorY: 0.0,
   skylightOrigin: new THREE.Vector3(-0.56, 6.50, -0.62),
-  poolCenter: new THREE.Vector3(0.18, 0.0, 0.22)
+  poolCenter: new THREE.Vector3(0.14, 0.0, 0.14)
 };
 
 function smoothstep(edge0, edge1, x) {
@@ -17,29 +17,119 @@ function smoothstep(edge0, edge1, x) {
 }
 
 /**
+ * Welds vertex normals cleanly across tubular wrap seams (j = 0 / j = radialSegments)
+ * so gnarled roots and creeping root toes show zero geometric or shading seams.
+ */
+function weldTubularSeamNormals(geo, tubularSegments, radialSegments) {
+  const normalAttr = geo.attributes.normal;
+  const stride = radialSegments + 1;
+  const n0 = new THREE.Vector3();
+  const n1 = new THREE.Vector3();
+  for (let i = 0; i <= tubularSegments; i++) {
+    const idx0 = i * stride;
+    const idx1 = i * stride + radialSegments;
+    n0.fromBufferAttribute(normalAttr, idx0);
+    n1.fromBufferAttribute(normalAttr, idx1);
+    n0.add(n1);
+    if (n0.lengthSq() > 0.000001) n0.normalize();
+    normalAttr.setXYZ(idx0, n0.x, n0.y, n0.z);
+    normalAttr.setXYZ(idx1, n0.x, n0.y, n0.z);
+  }
+  normalAttr.needsUpdate = true;
+}
+
+/**
  * Evaluates gentle undulating floor micro-topography at world (x, z).
- * Keeps relief subtle and organic so pixel-art humus and moss mounds catch the overhead light
- * without creating an artificial horizon lip behind the clearing.
+ * Keeps relief subtle and organic so humus channels and elevated moss cushions catch
+ * oblique skylight without creating an artificial horizon lip behind the clearing.
  */
 export function sampleHollowFloorHeight(x, z) {
   const r = Math.hypot(x / 3.4, z / 3.1);
   const gentleRise = Math.pow(Math.min(1.2, r), 2.4) * 0.16;
-  const softClearing = -Math.exp(-((x - 0.18) * (x - 0.18) + (z - 0.22) * (z - 0.22)) * 0.35) * 0.06;
+  const softClearing = -Math.exp(-((x - 0.14) * (x - 0.14) + (z - 0.14) * (z - 0.14)) * 0.32) * 0.07;
   const hummocks = (fbm2D(x * 0.78 + 4.3, z * 0.78 + 9.1, 3) - 0.5) * 0.24;
   const micro = (ridged2D(x * 1.85 + 11.2, z * 1.85 + 2.7, 2) - 0.5) * 0.07;
-  const frontDip = smoothstep(2.1, 4.8, z) * -0.35;
-  return HOLLOW_LAYOUT.floorY + gentleRise + softClearing + hummocks + micro + frontDip;
+  // Asymmetric foreground cradle berm grounds the lower frame border without blocking the clearing
+  const bermLeft = Math.exp(-(((x + 1.18) / 1.15) ** 2 + ((z - 2.36) / 0.52) ** 2)) * 0.20;
+  const bermRight = Math.exp(-(((x - 1.38) / 1.05) ** 2 + ((z - 2.48) / 0.50) ** 2)) * 0.15;
+  const bermSaddle = Math.exp(-(((x - 0.10) / 2.20) ** 2 + ((z - 2.44) / 0.46) ** 2)) * 0.06;
+  const frontDrop = smoothstep(2.80, 4.75, z) * -0.46;
+  return (
+    HOLLOW_LAYOUT.floorY +
+    gentleRise +
+    softClearing +
+    hummocks +
+    micro +
+    bermLeft +
+    bermRight +
+    bermSaddle +
+    frontDrop
+  );
 }
 
 /**
- * Sculpted organic floor patch that dissolves smoothly into the surrounding darkness.
- * Vertex colors focus warm legibility around the sunlit landing spot and taper cleanly to zero
- * before the plane perimeter so no outer edge ever reveals itself against the dark void.
+ * Shared world-space moss colony evaluator used by BOTH the humus underbed (for damp contact AO)
+ * and the elevated 3D moss cushion mantle (for pillow height, cutout edge mask, and shading).
+ * Carves 3 asymmetric colonies leaving exposed warm wood-humus pockets around the clearing center.
+ */
+const MOSS_COLONIES = [
+  { cx: -0.34, cz: 0.26, rx: 1.14, rz: 0.92, rot: -0.28, strength: 1.0 },   // Hero center-left cushion
+  { cx: 0.86, cz: -0.15, rx: 0.92, rz: 0.78, rot: 0.34, strength: 0.86 },   // Mid-right cushion (shelters dry leaf)
+  { cx: -1.06, cz: -0.82, rx: 0.78, rz: 0.62, rot: 0.18, strength: 0.76 }   // Rear-left root-crevice cushion
+];
+
+export function evalHollowMossGrowth(x, z) {
+  const macroNoise = fbm2D(x * 1.42 + 4.8, z * 1.42 + 9.2, 3);
+  const patchNoise = fbm2D(x * 3.1 + 11.4, z * 3.1 + 2.7, 3);
+  const fleckNoise = fbm2D(x * 6.2 + 1.9, z * 6.2 + 14.3, 2);
+
+  let colonyMask = 0.0;
+  for (let i = 0; i < MOSS_COLONIES.length; i++) {
+    const c = MOSS_COLONIES[i];
+    const dx = x - c.cx;
+    const dz = z - c.cz;
+    const cr = Math.cos(c.rot);
+    const sr = Math.sin(c.rot);
+    const lx = (dx * cr + dz * sr) / c.rx;
+    const lz = (-dx * sr + dz * cr) / c.rz;
+    const dist = Math.hypot(lx, lz);
+    if (dist < 1.85) {
+      const edgeBreak = (macroNoise - 0.5) * 0.78 + (patchNoise - 0.5) * 0.48 + (fleckNoise - 0.5) * 0.24;
+      const radial = 1.0 - smoothstep(0.26, 1.18, dist + edgeBreak * 0.72);
+      colonyMask = Math.max(colonyMask, radial * c.strength);
+    }
+  }
+
+  // Tiny satellite moss flecks bridging the warm exposed humus channel around (+0.22, +0.18)
+  const channelDist = Math.hypot(x - 0.22, z - 0.18);
+  const channelCarve = Math.exp(-channelDist * channelDist * 2.1) * 0.36;
+  const satellite =
+    smoothstep(0.64, 0.80, patchNoise) * smoothstep(0.45, 0.72, macroNoise) * 0.72;
+
+  const frontEdgeFade = 1.0 - smoothstep(1.48, 2.04, z + (macroNoise - 0.5) * 0.28);
+  const radialFade = 1.0 - smoothstep(1.65, 2.24, Math.hypot(x - 0.08, z + 0.06));
+
+  let coverage = Math.max(colonyMask - channelCarve, satellite * (1.0 - smoothstep(0.0, 0.65, channelDist) * 0.4));
+  coverage = Math.max(0.0, Math.min(1.0, coverage * frontEdgeFade * radialFade));
+
+  const velvetSwell =
+    fbm2D(x * 2.8 + 7.1, z * 2.8 + 3.4, 3) * 0.68 +
+    fbm2D(x * 5.6 + 15.2, z * 5.6 + 8.7, 2) * 0.32;
+  const thickCore = Math.pow(smoothstep(0.10, 0.88, coverage), 1.20);
+  const thickness = 0.008 + thickCore * (0.040 + velvetSwell * 0.044);
+
+  return { coverage, thickness, velvetSwell };
+}
+
+/**
+ * Pure decayed wood-humus & loam underbed mesh dissolving invisibly into surrounding darkness.
+ * Darkens damp contact rims immediately beneath the elevated 3D moss cushions while letting
+ * exposed warm humus channels breathe naturally between colonies.
  */
 export function createHollowFloorGeometry() {
-  const segsX = 72;
-  const segsZ = 72;
-  const size = 11.2;
+  const segsX = 80;
+  const segsZ = 80;
+  const size = 11.6;
   const geo = new THREE.PlaneGeometry(size, size, segsX, segsZ);
   geo.rotateX(-Math.PI * 0.5);
 
@@ -55,21 +145,35 @@ export function createHollowFloorGeometry() {
 
     const dx = x - pool.x;
     const dz = z - pool.z;
-    const dist = Math.hypot(dx, dz);
+    const stageDist = Math.hypot(dx * 1.04, dz * 0.88);
 
-    // Subtle organic distortion keeps the outer darkness fade non-circular and hand-carved,
-    // focusing slightly warmer value concentration near the hero sun-ribbon landing spot
     const edgeWarp = (fbm2D(x * 0.65 + 7.2, z * 0.65 + 3.8, 2) - 0.5) * 0.58;
     const hotspotDist = Math.hypot((x - (pool.x - 0.08)) * 1.15, (z - (pool.z + 0.04)) * 1.05);
-    const heroHotspot = Math.exp(-hotspotDist * hotspotDist * 0.85) * 0.28;
-    const corePool = Math.exp(-dist * dist * 0.34) * 0.66;
-    const bounceApron = Math.exp(-dist * dist * 0.11) * 0.30;
-    const outerFade = 1.0 - smoothstep(1.75, 3.45, dist + edgeWarp);
-    const shade = Math.max(0.0, Math.min(1.0, (0.06 + heroHotspot + corePool + bounceApron) * outerFade));
+    const heroHotspot = Math.exp(-hotspotDist * hotspotDist * 0.85) * 0.21;
+    const corePool = Math.exp(-stageDist * stageDist * 0.34) * 0.56;
+    const bounceApron = Math.exp(-stageDist * stageDist * 0.11) * 0.22;
+    const frontThresholdRim =
+      Math.exp(-(((z - 2.10) / 0.30) ** 2)) * (1.0 - smoothstep(1.25, 2.15, Math.abs(x))) * 0.085;
+    const frontEdgeFade = 1.0 - smoothstep(1.88, 2.68, z + edgeWarp * 0.40);
+    const outerFade = (1.0 - smoothstep(1.94, 3.12, stageDist + edgeWarp * 0.78)) * frontEdgeFade;
 
-    colors[i * 3] = shade * (0.95 + heroHotspot * 0.24 + corePool * 0.06);
-    colors[i * 3 + 1] = shade * (0.98 + heroHotspot * 0.16 + corePool * 0.04);
-    colors[i * 3 + 2] = shade * (0.95 - heroHotspot * 0.14 - corePool * 0.06);
+    // Analytic moisture / contact AO darkening along moss cushion borders
+    const moss = evalHollowMossGrowth(x, z);
+    const dampAO = 1.0 - smoothstep(0.03, 0.42, moss.coverage) * 0.30;
+
+    const shade = Math.max(
+      0.0,
+      Math.min(1.0, (0.06 + heroHotspot + corePool + bounceApron + frontThresholdRim) * outerFade * dampAO)
+    );
+
+    // Subtle mossy-loam patina cools humus borders toward olive-loam to avoid red/green clash
+    const mossPatina = smoothstep(0.02, 0.48, moss.coverage) * 0.32;
+    const rTint = THREE.MathUtils.lerp(1.03 + heroHotspot * 0.16, 0.80, mossPatina);
+    const gTint = THREE.MathUtils.lerp(0.95 + heroHotspot * 0.09, 0.88, mossPatina);
+    const bTint = THREE.MathUtils.lerp(0.88 - heroHotspot * 0.07, 0.74, mossPatina);
+    colors[i * 3] = shade * rTint;
+    colors[i * 3 + 1] = shade * gTint;
+    colors[i * 3 + 2] = shade * bTint;
   }
 
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -78,16 +182,111 @@ export function createHollowFloorGeometry() {
 }
 
 /**
+ * Elevated 3D velvet moss cushion mantle sitting above the humus underbed.
+ * Uses `aMossEdge` so `forestMaterial`'s world-space Bayer cutout carves ragged pixel-cluster
+ * colony borders with real height separation and zero camouflage flatness.
+ */
+export function createHollowMossMantleGeometry() {
+  const segsX = 76;
+  const segsZ = 76;
+  const spanX = 5.2; // x ∈ [-2.6, +2.6]
+  const spanZ = 4.6; // z ∈ [-2.3, +2.3]
+  const pool = HOLLOW_LAYOUT.poolCenter;
+
+  const stride = segsX + 1;
+  const vertCount = stride * (segsZ + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const colors = new Float32Array(vertCount * 3);
+  const mossEdges = new Float32Array(vertCount);
+  const coverages = new Float32Array(vertCount);
+  const indices = [];
+
+  for (let iz = 0; iz <= segsZ; iz++) {
+    const vz = iz / segsZ;
+    const z = THREE.MathUtils.lerp(-spanZ * 0.5, spanZ * 0.5, vz);
+    for (let ix = 0; ix <= segsX; ix++) {
+      const vx = ix / segsX;
+      const x = THREE.MathUtils.lerp(-spanX * 0.5, spanX * 0.5, vx);
+
+      const idx = iz * stride + ix;
+      const baseY = sampleHollowFloorHeight(x, z);
+      const moss = evalHollowMossGrowth(x, z);
+
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = baseY + moss.thickness;
+      positions[idx * 3 + 2] = z;
+
+      // Uniform world-space UVs prevent texture distortion across colonies
+      uvs[idx * 2] = x * 0.22 + 0.5;
+      uvs[idx * 2 + 1] = z * 0.22 + 0.5;
+
+      coverages[idx] = moss.coverage;
+      mossEdges[idx] = smoothstep(0.03, 0.80, moss.coverage) * 0.97;
+
+      const dx = x - pool.x;
+      const dz = z - pool.z;
+      const stageDist = Math.hypot(dx * 1.04, dz * 0.88);
+      const edgeWarp = (fbm2D(x * 0.65 + 7.2, z * 0.65 + 3.8, 2) - 0.5) * 0.52;
+      const hotspotDist = Math.hypot((x - (pool.x - 0.08)) * 1.15, (z - (pool.z + 0.04)) * 1.05);
+      const heroHotspot = Math.exp(-hotspotDist * hotspotDist * 1.05) * 0.26;
+      const corePool = Math.exp(-stageDist * stageDist * 0.52) * 0.52;
+      const bounceApron = Math.exp(-stageDist * stageDist * 0.16) * 0.16;
+      const frontEdgeFade = 1.0 - smoothstep(1.58, 2.18, z + edgeWarp * 0.35);
+      const outerFade = (1.0 - smoothstep(1.62, 2.58, stageDist + edgeWarp * 0.65)) * frontEdgeFade;
+      const litPool = Math.max(0.0, Math.min(0.92, (0.04 + heroHotspot + corePool + bounceApron) * outerFade));
+
+      // Blend thin outer skirts into dark earthy olive-umber so moss grows seamlessly out of humus
+      const skirtT = smoothstep(0.04, 0.62, moss.coverage);
+      const microTone = 0.86 + moss.velvetSwell * 0.24;
+      const warmMix = Math.max(0.0, Math.min(1.0, heroHotspot * 2.1 + corePool * 0.48)) * skirtT;
+      const baseR = THREE.MathUtils.lerp(0.36, 0.62, skirtT);
+      const baseG = THREE.MathUtils.lerp(0.38, 0.70, skirtT);
+      const baseB = THREE.MathUtils.lerp(0.28, 0.52, skirtT);
+      const rCol = THREE.MathUtils.lerp(baseR, 0.90, warmMix) * microTone * litPool;
+      const gCol = THREE.MathUtils.lerp(baseG, 0.92, warmMix) * microTone * litPool;
+      const bCol = THREE.MathUtils.lerp(baseB, 0.60, warmMix) * microTone * litPool;
+
+      colors[idx * 3] = rCol;
+      colors[idx * 3 + 1] = gCol;
+      colors[idx * 3 + 2] = bCol;
+    }
+  }
+
+  for (let iz = 0; iz < segsZ; iz++) {
+    for (let ix = 0; ix < segsX; ix++) {
+      const a = iz * stride + ix;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      if (coverages[a] <= 0.03 && coverages[b] <= 0.03 && coverages[c] <= 0.03 && coverages[d] <= 0.03) {
+        continue;
+      }
+      // Outward +Y winding: (c - a) x (b - a) = +Z x +X = +Y
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('aMossEdge', new THREE.BufferAttribute(mossEdges, 1));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
  * Restrained curved ancient root-bark backdrop cradling the back of the sunlit floor clearing.
- * Positioned far enough back behind center (z ≈ -2.0) that the overhead volumetric light shaft
- * never clips, while lower root toes flare forward into the mossy floor to ground the sanctuary.
- * Vertex colors keep ~85-90% submerged in quiet darkness so only lower root ridges facing the
- * floor pool emerge subtly in 1-2 pixel-art cel steps.
+ * Sculpted into broad painterly swells and quiet horizontal bark terraces (no vertical barcode ribs)
+ * while fading cleanly below the upper ~35% dark negative space.
  */
 export function createAlcoveBackWallGeometry() {
   const segsU = 96;
   const segsV = 56;
-  const thetaSpan = Math.PI * 0.56; // ±101° wide cradling arc, flaring cleanly off-screen
+  const thetaSpan = Math.PI * 0.56;
   const yMin = -0.85;
   const yMax = 7.8;
 
@@ -111,28 +310,26 @@ export function createAlcoveBackWallGeometry() {
       const st = Math.sin(theta);
       const ct = Math.cos(theta);
 
-      // Gentle cradling ellipse slightly recessed behind the light shaft at center, widening at flanks
       const flankFlare = smoothstep(0.30 * Math.PI, 0.56 * Math.PI, Math.abs(theta)) * 1.45;
       const baseRx = 2.75 + flankFlare;
       const baseRz = 2.08 + flankFlare * 0.22;
 
-      // Broad asymmetric gnarled vertical root-buttress swells that twist subtly as they rise
+      // Broad calm hollows & weathered horizontal terraces replace dense vertical pinstriping
       const twistedTheta = theta + Math.sin(y * 0.34 + 0.6) * 0.14;
-      const primaryRibs =
-        Math.sin(twistedTheta * 5.2 + 0.85) * 0.24 +
-        Math.cos(twistedTheta * 8.6 - y * 0.22 + 1.9) * 0.12;
-      const roughBark = (ridged2D(twistedTheta * 2.6 + 4.4, y * 0.58 + 1.8, 3) - 0.48) * 0.28;
-      const knotBump = (fbm3D(st * 2.2 + 3.1, y * 0.72, ct * 2.2 + 6.4, 3) - 0.5) * 0.22;
+      const broadSwells =
+        Math.sin(twistedTheta * 2.3 + 0.45) * 0.28 +
+        Math.cos(twistedTheta * 3.7 - y * 0.26 + 1.4) * 0.14;
+      const barkTerrace = Math.sin(y * 1.85 + twistedTheta * 1.6) * 0.065;
+      const roughBark = (ridged2D(twistedTheta * 1.45 + 4.4, y * 0.42 + 1.8, 3) - 0.48) * 0.18;
+      const knotBump = (fbm3D(st * 1.6 + 3.1, y * 0.55, ct * 1.6 + 6.4, 2) - 0.5) * 0.16;
 
-      // Root-toe swell where buttress ridges meet and sink organically into the mossy floor
-      const ribPositive = Math.max(0, primaryRibs + 0.12);
+      const swellPositive = Math.max(0, broadSwells + 0.14);
       const floorContact = 1.0 - smoothstep(-0.1, 1.35, y);
-      const rootToeAdvance = floorContact * floorContact * (0.20 + ribPositive * 1.15);
+      const rootToeAdvance = floorContact * floorContact * (0.20 + swellPositive * 1.05);
 
-      // Pull radial surface inward toward the clearing on ridges & root toes
-      const radialOffset = primaryRibs + roughBark + knotBump;
-      const rx = baseRx - radialOffset * 0.75 - rootToeAdvance * 0.55;
-      const rz = baseRz - radialOffset * 0.92 - rootToeAdvance * 0.95;
+      const radialOffset = broadSwells + barkTerrace + roughBark + knotBump;
+      const rx = baseRx - radialOffset * 0.72 - rootToeAdvance * 0.55;
+      const rz = baseRz - radialOffset * 0.88 - rootToeAdvance * 0.90;
 
       const x = st * rx;
       const z = -ct * rz;
@@ -141,34 +338,31 @@ export function createAlcoveBackWallGeometry() {
       positions[ptr + 1] = y;
       positions[ptr + 2] = z;
 
-      uvs[uvPtr] = u * 1.15;
-      uvs[uvPtr + 1] = v * 1.15;
+      uvs[uvPtr] = u * 1.0;
+      uvs[uvPtr + 1] = v * 1.0;
 
-      // Chiaroscuro vertex-color mask:
-      // - Upper 35% fades organically into quiet sanctuary darkness (preserving negative space around sunbeams)
-      // - Lower/mid Chapter-1 root stage (y = 0..3.8) stays receptive to indirect bounce GI with crisp dark crevices
-      const ridgeCrest = smoothstep(-0.28, 0.34, radialOffset + rootToeAdvance * 0.45);
-      const heightWarp = (fbm2D(x * 0.75 + 5.2, y * 0.38 + 1.4, 2) - 0.5) * 1.15;
-      const heightVisibility = 1.0 - smoothstep(1.85, 5.15, y + heightWarp);
+      // Upper 35% fades cleanly into quiet sanctuary darkness; softer crevice contrast keeps slabs calm
+      const ridgeCrest = smoothstep(-0.34, 0.38, radialOffset + rootToeAdvance * 0.38);
+      const heightWarp = (fbm2D(x * 0.75 + 5.2, y * 0.38 + 1.4, 2) - 0.5) * 1.10;
+      const heightVisibility = 1.0 - smoothstep(1.28, 3.45, y + heightWarp * 0.78);
       const sideFade = 1.0 - smoothstep(0.35 * Math.PI, 0.55 * Math.PI, Math.abs(theta));
 
-      const distToStage = Math.hypot((x - pool.x) * 0.65, (y - 1.35) * 0.68, (z - (pool.z - 0.55)) * 0.62);
+      const distToStage = Math.hypot((x - pool.x) * 0.65, (y - 1.05) * 0.68, (z - (pool.z - 0.55)) * 0.62);
       const bounceReach = Math.exp(-distToStage * distToStage * 0.062);
 
-      const creviceShade = 0.14 + ridgeCrest * 0.86;
-      const shade = Math.max(0.0, Math.min(0.98, bounceReach * heightVisibility * sideFade * creviceShade * 1.48));
+      const creviceShade = 0.48 + ridgeCrest * 0.52;
+      const shade = Math.max(0.0, Math.min(0.92, bounceReach * heightVisibility * sideFade * creviceShade * 1.18));
 
-      // Subtle cool-shadow crevice to warm-umber ridge tint
-      colors[ptr] = shade * (0.94 + ridgeCrest * 0.12);
-      colors[ptr + 1] = shade * (0.96 + ridgeCrest * 0.04);
-      colors[ptr + 2] = shade * (1.02 - ridgeCrest * 0.10);
+      colors[ptr] = shade * (0.95 + ridgeCrest * 0.10);
+      colors[ptr + 1] = shade * (0.95 + ridgeCrest * 0.03);
+      colors[ptr + 2] = shade * (1.00 - ridgeCrest * 0.08);
 
       ptr += 3;
       uvPtr += 2;
     }
   }
 
-  // Inward-facing winding (+Z toward the clearing & camera: (b - a) x (d - a) = +X x (+X,+Y) = +Z)
+  // Inward-facing winding (+Z toward the clearing & camera)
   const stride = segsU + 1;
   for (let iv = 0; iv < segsV; iv++) {
     for (let iu = 0; iu < segsU; iu++) {
@@ -191,101 +385,126 @@ export function createAlcoveBackWallGeometry() {
 }
 
 /**
- * Secondary organic gnarled root-buttress rib tucked against the rear-flank corner of the alcove.
- * Adds overlapping 3D depth separation (1px depth creases + subtle parallax during thumb drag)
- * while fading seamlessly into the upper darkness so the silhouette stays restrained.
+ * Spine-driven asymmetric gnarled root-flare builder using a CatmullRomCurve3 and
+ * parallel-transport frames so vertical-to-horizontal root knees bend smoothly without twisting.
  */
-export function createRootButtressRibGeometry({
-  baseX = -1.45,
-  baseZ = -1.15,
-  topX = -1.95,
-  topZ = -2.05,
-  height = 4.6,
-  baseRadius = 0.46,
-  topRadius = 0.24,
-  seed = 1.7
-} = {}) {
-  const segsRadial = 16;
-  const segsHeight = 28;
+export function createGnarledRootFlareGeometry({
+  points,
+  radii,
+  fluteScale = 0.14,
+  seed = 1.7,
+  lightBias = 1.0
+}) {
+  const tubularSegments = 40;
+  const radialSegments = 16;
   const pool = HOLLOW_LAYOUT.poolCenter;
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  const curveLen = Math.max(0.5, curve.getLength());
 
-  const vertCount = (segsRadial + 1) * (segsHeight + 1);
+  function sampleRadius(t) {
+    const scaled = Math.max(0, Math.min(1, t)) * (radii.length - 1);
+    const idx = Math.min(radii.length - 2, Math.floor(scaled));
+    const frac = scaled - idx;
+    const s = frac * frac * (3 - 2 * frac);
+    return THREE.MathUtils.lerp(radii[idx], radii[idx + 1], s);
+  }
+
+  const vertCount = (tubularSegments + 1) * (radialSegments + 1);
   const positions = new Float32Array(vertCount * 3);
   const uvs = new Float32Array(vertCount * 2);
   const colors = new Float32Array(vertCount * 3);
   const indices = [];
 
+  const P = new THREE.Vector3();
+  const T = new THREE.Vector3();
+  const N = new THREE.Vector3();
+  const B = new THREE.Vector3();
+  const upRef = new THREE.Vector3();
+  const radial = new THREE.Vector3();
+  const toPool = new THREE.Vector3();
+
   let ptr = 0;
   let uvPtr = 0;
 
-  for (let iv = 0; iv <= segsHeight; iv++) {
-    const v = iv / segsHeight;
-    const y = THREE.MathUtils.lerp(-0.55, height, v);
+  for (let i = 0; i <= tubularSegments; i++) {
+    const t = i / tubularSegments;
+    curve.getPointAt(t, P);
+    curve.getTangentAt(t, T).normalize();
 
-    // Sweeping S-curve climbing out of the floor and tucking back into the shadowed alcove wall
-    const ease = smoothstep(0.0, 1.0, v);
-    const swayX = Math.sin(v * Math.PI * 1.15 + seed) * 0.22;
-    const swayZ = Math.cos(v * Math.PI * 0.9 + seed * 1.4) * 0.14;
-    const cx = THREE.MathUtils.lerp(baseX, topX, ease) + swayX;
-    const cz = THREE.MathUtils.lerp(baseZ, topZ, ease) + swayZ;
+    if (i === 0) {
+      if (Math.abs(T.y) < 0.9) upRef.set(0, 1, 0);
+      else upRef.set(0, 0, 1);
+      N.crossVectors(T, upRef).normalize();
+      B.crossVectors(N, T).normalize();
+    } else {
+      // Parallel-transport previous normal N onto plane perpendicular to new tangent T
+      N.addScaledVector(T, -N.dot(T));
+      if (N.lengthSq() < 0.0001) N.crossVectors(T, B);
+      N.normalize();
+      B.crossVectors(N, T).normalize();
+    }
 
-    // Gentle flaring root foot at floor level
-    const rootFoot = Math.pow(1.0 - smoothstep(0.0, 0.30, v), 2.0) * 0.26;
-    const radius = THREE.MathUtils.lerp(baseRadius, topRadius, ease) + rootFoot;
+    const baseR = sampleRadius(t);
+    const buriedFade = 1.0 - smoothstep(0.84, 0.99, t);
 
-    for (let iu = 0; iu <= segsRadial; iu++) {
-      const u = iu / segsRadial;
-      const ang = u * Math.PI * 2;
-      const ca = Math.cos(ang);
-      const sa = Math.sin(ang);
+    for (let j = 0; j <= radialSegments; j++) {
+      const v = j / radialSegments;
+      const theta = j === radialSegments ? 0 : v * Math.PI * 2;
+      const ct = Math.cos(theta);
+      const st = Math.sin(theta);
 
-      const barkRough = (ridged2D(ca * 1.8 + seed * 3.1, v * 4.5 + sa * 1.4, 2) - 0.45) * 0.14;
-      const r = Math.max(0.08, radius + barkRough);
+      radial.set(
+        N.x * ct + B.x * st,
+        N.y * ct + B.y * st,
+        N.z * ct + B.z * st
+      ).normalize();
 
-      const x = cx + ca * r;
-      const z = cz + sa * r;
+      // Organic longitudinal bark flutes twisting gently down the root knee & toe
+      const twist = theta + t * 2.2 + seed;
+      const flute = ridged2D(Math.cos(twist) * 1.9 + seed, Math.sin(twist) * 1.9 + t * 3.4, 2);
+      const r = Math.max(0.03, baseR * (0.90 + flute * fluteScale * 1.4));
+
+      const x = P.x + radial.x * r;
+      const y = P.y + radial.y * r;
+      const z = P.z + radial.z * r;
 
       positions[ptr] = x;
       positions[ptr + 1] = y;
       positions[ptr + 2] = z;
 
-      uvs[uvPtr] = u * 0.65;
-      uvs[uvPtr + 1] = v * 1.35;
+      uvs[uvPtr] = v * 0.72;
+      uvs[uvPtr + 1] = t * (curveLen * 0.34);
 
-      // Facing the floor pool gently illuminates the inner side of the root; outer side & top melt into darkness
-      const toPoolX = pool.x - x;
-      const toPoolZ = pool.z - z;
-      const toPoolLen = Math.max(0.001, Math.hypot(toPoolX, toPoolZ));
-      const facingPool = Math.max(0, (ca * toPoolX + sa * toPoolZ) / toPoolLen);
+      // Keep top negative space dark while lifting upward-facing horizontal knees & pool-facing flanks
+      const heightFade = 1.0 - smoothstep(1.20, 3.25, y);
+      toPool.set(pool.x - x, pool.y + 0.30 - y, pool.z - z).normalize();
+      const facingPool = Math.max(0, radial.dot(toPool));
+      const topFacing = smoothstep(0.18, 0.92, radial.y);
+      const distToStage = Math.hypot((x - pool.x) * 0.65, (y - 0.85) * 0.72, (z - (pool.z - 0.35)) * 0.65);
+      const bounceReach = Math.exp(-distToStage * distToStage * 0.068);
 
-      const heightFade = 1.0 - smoothstep(1.65, 4.65, y);
-      const distToStage = Math.hypot((x - pool.x) * 0.68, (y - 1.25) * 0.72, (z - (pool.z - 0.45)) * 0.68);
-      const bounceReach = Math.exp(-distToStage * distToStage * 0.072);
+      const litFactor = 0.24 + Math.pow(facingPool, 0.82) * 0.68 + topFacing * 0.56;
+      const shade = Math.max(0.0, Math.min(0.98, bounceReach * heightFade * buriedFade * litFactor * lightBias));
 
-      const shade = Math.max(
-        0.0,
-        Math.min(0.98, bounceReach * heightFade * (0.16 + Math.pow(facingPool, 0.72) * 0.98))
-      );
-
-      colors[ptr] = shade * 1.02;
-      colors[ptr + 1] = shade * 0.99;
-      colors[ptr + 2] = shade * 0.94;
+      colors[ptr] = shade * (1.02 + topFacing * 0.08);
+      colors[ptr + 1] = shade * (0.96 + topFacing * 0.03);
+      colors[ptr + 2] = shade * (0.88 - topFacing * 0.06);
 
       ptr += 3;
       uvPtr += 2;
     }
   }
 
-  // Outward-facing winding (at +Z face ang=PI/2: (d - a) x (b - a) = (-X,+Y) x (-X) = +Z)
-  const stride = segsRadial + 1;
-  for (let iv = 0; iv < segsHeight; iv++) {
-    for (let iu = 0; iu < segsRadial; iu++) {
-      const a = iv * stride + iu;
-      const b = a + 1;
-      const c = a + stride;
-      const d = c + 1;
-      indices.push(a, d, b);
-      indices.push(a, c, d);
+  // Outward winding: (b - a) x (c - a) = tangent x d(radial)/dtheta = +radial
+  const stride = radialSegments + 1;
+  for (let i = 0; i < tubularSegments; i++) {
+    for (let j = 0; j < radialSegments; j++) {
+      const a = i * stride + j;
+      const b = a + stride;
+      const c = a + 1;
+      const d = b + 1;
+      indices.push(a, b, d);
+      indices.push(a, d, c);
     }
   }
 
@@ -294,6 +513,164 @@ export function createRootButtressRibGeometry({
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setIndex(indices);
+  geo.computeVertexNormals();
+  weldTubularSeamNormals(geo, tubularSegments, radialSegments);
+  return geo;
+}
+
+/**
+ * Low-slung asymmetric foreground creeping root toe hugging the front-left basin lip.
+ * Its upper-inner wood-grain spine gently catches warm clearing bounce (user decision #1)
+ * while its camera-facing lower belly melts seamlessly into the bottom dark frame border.
+ */
+export function createForegroundThresholdRootGeometry() {
+  const segsU = 36;
+  const segsRadial = 16;
+
+  const vertCount = (segsU + 1) * (segsRadial + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const colors = new Float32Array(vertCount * 3);
+  const indices = [];
+
+  function sampleSpine(u, out) {
+    const inv = 1.0 - u;
+    const cx = inv * inv * -2.20 + 2.0 * inv * u * -1.04 + u * u * 0.12;
+    const cz = inv * inv * 1.96 + 2.0 * inv * u * 2.40 + u * u * 2.34;
+    // Gently raised rounded bark ridge (~+0.13 above soil) so warm wood-grain catches oblique bounce
+    const yOff = inv * inv * -0.22 + 2.0 * inv * u * 0.46 + u * u * -0.19;
+    const cy = sampleHollowFloorHeight(cx, cz) + yOff;
+    out.set(cx, cy, cz);
+    return out;
+  }
+
+  const center = new THREE.Vector3();
+  const prev = new THREE.Vector3();
+  const next = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  const upHint = new THREE.Vector3(0, 1, 0);
+  const binormal = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const radial = new THREE.Vector3();
+
+  let ptr = 0;
+  let uvPtr = 0;
+
+  for (let iu = 0; iu <= segsU; iu++) {
+    const u = iu / segsU;
+    sampleSpine(u, center);
+    sampleSpine(Math.max(0.0, u - 0.02), prev);
+    sampleSpine(Math.min(1.0, u + 0.02), next);
+
+    tangent.subVectors(next, prev).normalize();
+    binormal.crossVectors(tangent, upHint).normalize();
+    normal.crossVectors(binormal, tangent).normalize();
+
+    const baseRadius = THREE.MathUtils.lerp(0.21, 0.09, smoothstep(0.0, 1.0, u));
+    const endFade = smoothstep(0.03, 0.20, u) * (1.0 - smoothstep(0.76, 0.98, u));
+
+    for (let iv = 0; iv <= segsRadial; iv++) {
+      const v = iv / segsRadial;
+      const ang = iv === segsRadial ? 0 : v * Math.PI * 2;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+
+      radial.set(
+        binormal.x * ca + normal.x * sa,
+        binormal.y * ca + normal.y * sa,
+        binormal.z * ca + normal.z * sa
+      ).normalize();
+
+      // Longitudinal sculpted bark flutes so the peeking crest carries genuine wood-grain relief
+      const flute = ridged2D(ca * 2.4 + sa * 2.4 + 1.7, u * 3.6 + 4.1, 2);
+      const barkRelief = (flute - 0.45) * 0.048;
+      const r = Math.max(0.03, baseRadius + barkRelief);
+
+      const x = center.x + radial.x * r;
+      const y = center.y + radial.y * r;
+      const z = center.z + radial.z * r;
+
+      positions[ptr] = x;
+      positions[ptr + 1] = y;
+      positions[ptr + 2] = z;
+
+      uvs[uvPtr] = v * 0.7;
+      uvs[uvPtr + 1] = u * 1.4;
+
+      // Subtle warm aged-timber crest along upper-inner spine; lower camera-facing belly fades to void
+      const topCrest = smoothstep(0.18, 0.82, radial.y);
+      const frontCutoff = 1.0 - smoothstep(0.42, 0.88, radial.z);
+      const ridgeMask = topCrest * frontCutoff;
+      const grainBoost = 0.80 + flute * 0.36;
+      const shade = Math.max(0.0, (0.02 + ridgeMask * 1.12 * grainBoost) * endFade);
+
+      colors[ptr] = shade * 1.10;
+      colors[ptr + 1] = shade * 0.95;
+      colors[ptr + 2] = shade * 0.78;
+
+      ptr += 3;
+      uvPtr += 2;
+    }
+  }
+
+  // Outward winding: (b - a) x (c - a) = tangent x d(radial)/da = +radial
+  const stride = segsRadial + 1;
+  for (let iu = 0; iu < segsU; iu++) {
+    for (let iv = 0; iv < segsRadial; iv++) {
+      const a = iu * stride + iv;
+      const b = a + stride;
+      const c = a + 1;
+      const d = b + 1;
+      indices.push(a, b, d);
+      indices.push(a, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  weldTubularSeamNormals(geo, segsU, segsRadial);
+  return geo;
+}
+
+/**
+ * Single 3D boat-cupped & tip-curled dry woodland leaf geometry (`v=0` stem base -> `v=1` tip).
+ * Basal ~45% darkens naturally so it blends seamlessly where tucked beneath Moss Colony 2.
+ */
+export function createHalfTuckedDryLeafGeometry(width = 0.42, length = 0.62) {
+  const segsX = 4;
+  const segsY = 6;
+  const geo = new THREE.PlaneGeometry(width, length, segsX, segsY);
+  // Orient flat along XZ with +Y normal, v=0 (stem base) at local z=0, and v=1 (pointed tip) at local z=+length
+  geo.rotateX(-Math.PI * 0.5);
+  geo.rotateY(Math.PI);
+  geo.translate(0, 0, length * 0.5);
+
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  const colors = new Float32Array(pos.count * 3);
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const nx = x / (width * 0.5);
+    const v = uv.getY(i); // 0 stem base -> 1 pointed tip
+
+    const cup = nx * nx * 0.060;
+    const tipCurl = Math.pow(v, 1.60) * 0.078 - Math.sin(v * Math.PI) * 0.016;
+    pos.setY(i, cup + tipCurl);
+
+    // Subtle contact darkening on the tucked stem base warming toward the curled exposed tip
+    const emerge = 0.24 + smoothstep(0.18, 0.62, v) * 0.76;
+    colors[i * 3] = emerge * 1.04;
+    colors[i * 3 + 1] = emerge * 0.98;
+    colors[i * 3 + 2] = emerge * 0.90;
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   return geo;
 }
