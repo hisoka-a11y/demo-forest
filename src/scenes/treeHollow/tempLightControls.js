@@ -1,0 +1,157 @@
+/**
+ * Temporary collapsible controller for tuning the overhead light source emission position & angle.
+ * Self-contained so it can be removed cleanly once lighting direction is locked.
+ */
+export function mountTempLightControls({ getLightConfig, setLightConfig, resetLightConfig }) {
+  const host = document.createElement('aside');
+  host.className = 'temp-light-ctrl';
+  host.setAttribute('aria-label', '临时光源控制器');
+
+  const moodSpecs = [
+    { key: 'dawn', label: '清晨' },
+    { key: 'noon', label: '正午清光' },
+    { key: 'dusk', label: '黄昏暖金' },
+    { key: 'moon', label: '月光' }
+  ];
+
+  const controlsSpec = [
+    { key: 'x', label: '位置 X（左右）', min: -3.0, max: 3.0, step: 0.05, unit: '' },
+    { key: 'y', label: '位置 Y（高度）', min: 3.5, max: 10.5, step: 0.1, unit: '' },
+    { key: 'z', label: '位置 Z（前后）', min: -3.0, max: 2.5, step: 0.05, unit: '' },
+    { key: 'tiltXDeg', label: '左右倾角', min: -38, max: 38, step: 0.5, unit: '°' },
+    { key: 'tiltZDeg', label: '前后倾角', min: -38, max: 38, step: 0.5, unit: '°' },
+    { key: 'beamWidth', label: '光束瘦束 / 粗细', min: 0.3, max: 2.0, step: 0.05, unit: '×' },
+    { key: 'beamSpread', label: '向下发散度', min: 0.0, max: 2.2, step: 0.05, unit: '×' }
+  ];
+
+  host.innerHTML = `
+    <div class="tlc-head">
+      <span class="tlc-title">光源调试（临时）</span>
+      <div class="tlc-head-actions">
+        <button type="button" class="tlc-btn" data-action="reset">重置</button>
+        <button type="button" class="tlc-btn" data-action="toggle" aria-expanded="true">收起</button>
+      </div>
+    </div>
+    <div class="tlc-body">
+      <div class="tlc-moods" role="group" aria-label="自然光色温预设">
+        ${moodSpecs
+          .map((m) => `<button type="button" class="tlc-btn tlc-mood-btn" data-mood="${m.key}">${m.label}</button>`)
+          .join('')}
+      </div>
+      ${controlsSpec
+        .map(
+          (c) => `
+        <label class="tlc-row">
+          <span class="tlc-label">
+            <span>${c.label}</span>
+            <output data-out="${c.key}"></output>
+          </span>
+          <input
+            type="range"
+            data-key="${c.key}"
+            min="${c.min}"
+            max="${c.max}"
+            step="${c.step}"
+          />
+        </label>`
+        )
+        .join('')}
+      <div class="tlc-footer">
+        <code class="tlc-readout" data-readout></code>
+        <button type="button" class="tlc-btn tlc-copy" data-action="copy">复制参数</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(host);
+
+  const bodyEl = host.querySelector('.tlc-body');
+  const toggleBtn = host.querySelector('[data-action="toggle"]');
+  const resetBtn = host.querySelector('[data-action="reset"]');
+  const copyBtn = host.querySelector('[data-action="copy"]');
+  const readoutEl = host.querySelector('[data-readout]');
+  const moodBtns = Array.from(host.querySelectorAll('[data-mood]'));
+
+  const inputs = new Map();
+  const outputs = new Map();
+  for (const spec of controlsSpec) {
+    inputs.set(spec.key, host.querySelector(`input[data-key="${spec.key}"]`));
+    outputs.set(spec.key, host.querySelector(`output[data-out="${spec.key}"]`));
+  }
+
+  function formatVal(val, unit) {
+    const decimals = unit === '°' ? 1 : 2;
+    const fixed = Math.abs(val) < 0.005 ? (0).toFixed(decimals) : val.toFixed(decimals);
+    return `${fixed}${unit}`;
+  }
+
+  function syncUI(cfg) {
+    for (const btn of moodBtns) {
+      btn.classList.toggle('is-active', btn.dataset.mood === cfg.mood);
+    }
+    for (const spec of controlsSpec) {
+      const v = cfg[spec.key];
+      const input = inputs.get(spec.key);
+      const out = outputs.get(spec.key);
+      if (input) input.value = String(v);
+      if (out) out.textContent = formatVal(v, spec.unit);
+    }
+    if (readoutEl) {
+      readoutEl.textContent =
+        `mood(${cfg.mood}) · pos(${cfg.x.toFixed(2)}, ${cfg.y.toFixed(2)}, ${cfg.z.toFixed(2)}) · ` +
+        `angle(${cfg.tiltXDeg.toFixed(1)}°, ${cfg.tiltZDeg.toFixed(1)}°) · ` +
+        `beam(${cfg.beamWidth.toFixed(2)}×, spread ${cfg.beamSpread.toFixed(2)}×)`;
+    }
+  }
+
+  for (const btn of moodBtns) {
+    btn.addEventListener('click', () => {
+      syncUI(setLightConfig({ mood: btn.dataset.mood }));
+    });
+  }
+
+  for (const spec of controlsSpec) {
+    const input = inputs.get(spec.key);
+    input?.addEventListener('input', () => {
+      const next = setLightConfig({ [spec.key]: parseFloat(input.value) });
+      syncUI(next);
+    });
+  }
+
+  resetBtn?.addEventListener('click', () => {
+    syncUI(resetLightConfig());
+  });
+
+  let collapsed = false;
+  toggleBtn?.addEventListener('click', () => {
+    collapsed = !collapsed;
+    host.classList.toggle('is-collapsed', collapsed);
+    bodyEl.hidden = collapsed;
+    toggleBtn.textContent = collapsed ? '展开' : '收起';
+    toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+  });
+
+  let copyTimer = 0;
+  copyBtn?.addEventListener('click', async () => {
+    const text = readoutEl?.textContent || '';
+    try {
+      await navigator.clipboard.writeText(text);
+      copyBtn.textContent = '已复制';
+    } catch {
+      copyBtn.textContent = '请手动复制';
+    }
+    clearTimeout(copyTimer);
+    copyTimer = window.setTimeout(() => {
+      copyBtn.textContent = '复制参数';
+    }, 1400);
+  });
+
+  syncUI(getLightConfig());
+
+  return {
+    dispose() {
+      clearTimeout(copyTimer);
+      host.remove();
+    }
+  };
+}

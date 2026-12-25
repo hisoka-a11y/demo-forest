@@ -474,10 +474,11 @@ export class PixelDofPipeline {
     const drawW = Math.floor(this.width * this.dpr);
     const drawH = Math.floor(this.height * this.dpr);
 
-    // Integer pixelStep avoids fractional-pixel column/row shimmer on high-DPR displays
+    // Integer pixelStep avoids fractional-pixel column/row shimmer on high-DPR displays.
+    // Keep minimum dimensions symmetric (96) so narrow 9:16 portrait frames never clamp width and skew aspect.
     const pixelStep = Math.max(1, Math.round(this.pixelScale * this.dpr));
-    const pw = Math.max(160, Math.ceil(drawW / pixelStep));
-    const ph = Math.max(100, Math.ceil(drawH / pixelStep));
+    const pw = Math.max(96, Math.ceil(drawW / pixelStep));
+    const ph = Math.max(96, Math.ceil(drawH / pixelStep));
     this.pixelStep = pixelStep;
     this.pixelWidth = pw;
     this.pixelHeight = ph;
@@ -490,20 +491,20 @@ export class PixelDofPipeline {
     }
 
     // Bloom pyramid sized at half of pixelTarget (lower fill-rate + wider silky halo!)
-    const bw = Math.max(96, Math.round(pw * 0.5));
-    const bh = Math.max(64, Math.round(ph * 0.5));
+    const bw = Math.max(48, Math.round(pw * 0.5));
+    const bh = Math.max(48, Math.round(ph * 0.5));
     this.bloomTargetA.setSize(bw, bh);
     this.bloomTargetB.setSize(bw, bh);
 
     // Match overlay & DOF buffer aspect to the padded pixel grid so depth-buffer occlusion never drifts
     const gridW = pw * pixelStep;
     const gridH = ph * pixelStep;
-    const ow = Math.max(320, Math.round(gridW * this.overlayScale));
-    const oh = Math.max(200, Math.round(gridH * this.overlayScale));
+    const ow = Math.max(160, Math.round(gridW * this.overlayScale));
+    const oh = Math.max(160, Math.round(gridH * this.overlayScale));
     this.overlayTarget.setSize(ow, oh);
 
-    const dw = Math.max(240, Math.round(gridW * this.dofScale));
-    const dh = Math.max(150, Math.round(gridH * this.dofScale));
+    const dw = Math.max(120, Math.round(gridW * this.dofScale));
+    const dh = Math.max(120, Math.round(gridH * this.dofScale));
     this.dofTarget.setSize(dw, dh);
 
     this.dofMat.uniforms.uPixelRes.value.set(pw, ph);
