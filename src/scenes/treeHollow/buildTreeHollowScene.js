@@ -12,6 +12,7 @@ import {
   createHalfTuckedDryLeafGeometry
 } from './hollowGeometry.js';
 import { createHollowSkylightBeam } from './skylightBeam.js';
+import { createCanopyCrevice } from './canopyCrevice.js';
 
 const LIGHT_MOODS = {
   dawn: {
@@ -46,7 +47,10 @@ const LIGHT_MOODS = {
     // 3-stop perceptual sRGB [0..255] dark-hollow ramp (deep corner -> mid dark -> near-stage air)
     shroudFarSrgb: [1, 5, 7],
     shroudMidSrgb: [5, 13, 17],
-    shroudNearSrgb: [13, 19, 18]
+    shroudNearSrgb: [13, 19, 18],
+    creviceRimWarm: '#c8dfd8',
+    creviceRimCool: '#5b8286',
+    creviceRimIntensity: 0.165
   },
   noon: {
     label: '正午清光',
@@ -81,7 +85,10 @@ const LIGHT_MOODS = {
     // Warm dark humus-moss air near the stage/soil -> cool deep pine -> velvet near-black corners
     shroudFarSrgb: [1, 4, 5],
     shroudMidSrgb: [6, 13, 13],
-    shroudNearSrgb: [17, 17, 12]
+    shroudNearSrgb: [17, 17, 12],
+    creviceRimWarm: '#ccd6b2',
+    creviceRimCool: '#5d7664',
+    creviceRimIntensity: 0.17
   },
   dusk: {
     label: '黄昏暖金',
@@ -116,7 +123,10 @@ const LIGHT_MOODS = {
     // Smoky warm plum-umber near warm soil -> muted twilight aubergine -> deep dusk velvet corners
     shroudFarSrgb: [3, 2, 7],
     shroudMidSrgb: [11, 8, 16],
-    shroudNearSrgb: [23, 13, 14]
+    shroudNearSrgb: [23, 13, 14],
+    creviceRimWarm: '#dfa674',
+    creviceRimCool: '#7c5358',
+    creviceRimIntensity: 0.185
   },
   moon: {
     label: '月光',
@@ -150,7 +160,10 @@ const LIGHT_MOODS = {
     // Misty moonlit slate-blue hugging stage -> deep navy -> midnight velvet corners
     shroudFarSrgb: [1, 3, 7],
     shroudMidSrgb: [3, 9, 17],
-    shroudNearSrgb: [8, 14, 23]
+    shroudNearSrgb: [8, 14, 23],
+    creviceRimWarm: '#92bce0',
+    creviceRimCool: '#3e6284',
+    creviceRimIntensity: 0.165
   }
 };
 
@@ -405,9 +418,10 @@ export function buildTreeHollowScene({ canvas }) {
   };
   const lightConfig = { ...DEFAULT_LIGHT_CONFIG };
   let activePipeline = null;
-  // A/B toggle for the dithered darkness shroud (`?shroud=0` boots with it disabled)
-  let shroudEnabled = typeof window === 'undefined'
-    || new URLSearchParams(window.location.search).get('shroud') !== '0';
+  // A/B toggles (`?shroud=0` / `?crevice=0` boot with the respective layer disabled)
+  const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  let shroudEnabled = !searchParams || searchParams.get('shroud') !== '0';
+  let creviceEnabled = !searchParams || searchParams.get('crevice') !== '0';
   const tmpShroudAnchor = new THREE.Vector3();
   const tmpShroudBeamTop = new THREE.Vector3();
   const tmpShroudBeamBot = new THREE.Vector3();
@@ -436,6 +450,11 @@ export function buildTreeHollowScene({ canvas }) {
     intensity: LIGHT_MOODS.noon.beamIntensity
   });
   overlayScene.add(skylightBeam.group);
+
+  // Ultra-subtle overhanging hollow crevice silhouette + 1-2px grazing skylight rim in worldScene
+  const canopyCrevice = createCanopyCrevice();
+  canopyCrevice.setVisible(creviceEnabled);
+  worldScene.add(canopyCrevice.group);
 
   function applyLightMood() {
     const m = LIGHT_MOODS[lightConfig.mood] || LIGHT_MOODS.noon;
@@ -473,6 +492,12 @@ export function buildTreeHollowScene({ canvas }) {
     forestUniforms.uFogHighColor.value.set(m.clearColor);
     forestUniforms.uFogSunColor.value.set(m.fogSunColor);
     forestUniforms.uShadowTint.value.set(...m.shadowTint);
+
+    canopyCrevice.setMood({
+      rimWarm: m.creviceRimWarm,
+      rimCool: m.creviceRimCool,
+      rimIntensity: m.creviceRimIntensity
+    });
 
     if (activePipeline) {
       const sh = activePipeline.shroud;
@@ -523,6 +548,7 @@ export function buildTreeHollowScene({ canvas }) {
     const tCorridorTop = Math.max(0.0, (5.0 - tmpOrigin.y) / Math.min(-0.1, tmpRayDir.y));
     beamCorridorTopWorld.copy(tmpOrigin).addScaledVector(tmpRayDir, tCorridorTop);
     beamCorridorBotWorld.copy(tmpLandPos);
+    canopyCrevice.setBeamAxis(tmpOrigin, tmpRayDir, lightConfig.beamWidth);
 
     // Position SpotLight slightly behind the visible top aperture along -rayDir
     tmpSpotPos.copy(tmpOrigin).addScaledVector(tmpRayDir, -1.15);
@@ -688,6 +714,7 @@ export function buildTreeHollowScene({ canvas }) {
     heroHotspot.intensity = activeHotspotBaseIntensity * (0.98 + 0.05 * sunBreath);
     floorBounce.intensity = activeBounceBaseIntensity * lightConfig.stageBounce * (0.96 + 0.04 * sunBreath);
     alcoveStageBounce.intensity = activeStageBounceBaseIntensity * lightConfig.stageBounce * (0.97 + 0.03 * sunBreath);
+    canopyCrevice.uniforms.uBreath.value = 0.96 + 0.04 * sunBreath;
   }
 
   function dispose() {
@@ -697,6 +724,7 @@ export function buildTreeHollowScene({ canvas }) {
     canvas.removeEventListener('pointercancel', onPointerUp);
     canvas.removeEventListener('dblclick', onDoubleClick);
     skylightBeam.dispose();
+    canopyCrevice.dispose();
     for (const item of disposables) item.dispose();
   }
 
@@ -723,6 +751,14 @@ export function buildTreeHollowScene({ canvas }) {
       shroudEnabled = Boolean(enabled);
       applyLightMood();
       return shroudEnabled;
+    },
+    getCreviceEnabled() {
+      return creviceEnabled;
+    },
+    setCreviceEnabled(enabled) {
+      creviceEnabled = Boolean(enabled);
+      canopyCrevice.setVisible(creviceEnabled);
+      return creviceEnabled;
     },
     setLightConfig(partial = {}) {
       let moodChanged = false;

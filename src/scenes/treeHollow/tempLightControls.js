@@ -2,7 +2,15 @@
  * Temporary collapsible controller for tuning the overhead light source emission position & angle.
  * Self-contained so it can be removed cleanly once lighting direction is locked.
  */
-export function mountTempLightControls({ getLightConfig, setLightConfig, resetLightConfig, getShroudEnabled, setShroudEnabled }) {
+export function mountTempLightControls({
+  getLightConfig,
+  setLightConfig,
+  resetLightConfig,
+  getShroudEnabled,
+  setShroudEnabled,
+  getCreviceEnabled,
+  setCreviceEnabled
+}) {
   const host = document.createElement('aside');
   host.className = 'temp-light-ctrl';
   host.setAttribute('aria-label', '临时光源控制器');
@@ -41,6 +49,9 @@ export function mountTempLightControls({ getLightConfig, setLightConfig, resetLi
       </div>
       ${typeof setShroudEnabled === 'function'
         ? `<button type="button" class="tlc-btn tlc-shroud-btn" data-action="shroud"></button>`
+        : ''}
+      ${typeof setCreviceEnabled === 'function'
+        ? `<button type="button" class="tlc-btn tlc-shroud-btn" data-action="crevice"></button>`
         : ''}
       ${controlsSpec
         .map(
@@ -88,6 +99,19 @@ export function mountTempLightControls({ getLightConfig, setLightConfig, resetLi
     syncShroudBtn();
   });
   syncShroudBtn();
+
+  const creviceBtn = host.querySelector('[data-action="crevice"]');
+  function syncCreviceBtn() {
+    if (!creviceBtn) return;
+    const on = Boolean(getCreviceEnabled?.());
+    creviceBtn.textContent = on ? '顶部暗穹：开（点击对比）' : '顶部暗穹：关（点击对比）';
+    creviceBtn.classList.toggle('is-active', on);
+  }
+  creviceBtn?.addEventListener('click', () => {
+    setCreviceEnabled(!getCreviceEnabled());
+    syncCreviceBtn();
+  });
+  syncCreviceBtn();
 
   const inputs = new Map();
   const outputs = new Map();

@@ -53,7 +53,9 @@ function bootstrapPortraitHollow() {
     setLightConfig: (cfg) => activeScene.setLightConfig(cfg),
     resetLightConfig: () => activeScene.resetLightConfig(),
     getShroudEnabled: () => activeScene.getShroudEnabled(),
-    setShroudEnabled: (on) => activeScene.setShroudEnabled(on)
+    setShroudEnabled: (on) => activeScene.setShroudEnabled(on),
+    getCreviceEnabled: () => activeScene.getCreviceEnabled(),
+    setCreviceEnabled: (on) => activeScene.setCreviceEnabled(on)
   });
 
   function handleResize() {
