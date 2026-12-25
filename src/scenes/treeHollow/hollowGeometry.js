@@ -57,16 +57,19 @@ export function createHollowFloorGeometry() {
     const dz = z - pool.z;
     const dist = Math.hypot(dx, dz);
 
-    // Subtle organic distortion keeps the outer darkness fade non-circular and hand-carved
-    const edgeWarp = (fbm2D(x * 0.65 + 7.2, z * 0.65 + 3.8, 2) - 0.5) * 0.55;
-    const corePool = Math.exp(-dist * dist * 0.30);
-    const bounceApron = Math.exp(-dist * dist * 0.10) * 0.36;
-    const outerFade = 1.0 - smoothstep(1.95, 3.75, dist + edgeWarp);
-    const shade = Math.max(0.0, Math.min(1.0, (0.08 + corePool * 0.80 + bounceApron) * outerFade));
+    // Subtle organic distortion keeps the outer darkness fade non-circular and hand-carved,
+    // focusing slightly warmer value concentration near the hero sun-ribbon landing spot
+    const edgeWarp = (fbm2D(x * 0.65 + 7.2, z * 0.65 + 3.8, 2) - 0.5) * 0.58;
+    const hotspotDist = Math.hypot((x - (pool.x - 0.08)) * 1.15, (z - (pool.z + 0.04)) * 1.05);
+    const heroHotspot = Math.exp(-hotspotDist * hotspotDist * 0.85) * 0.28;
+    const corePool = Math.exp(-dist * dist * 0.34) * 0.66;
+    const bounceApron = Math.exp(-dist * dist * 0.11) * 0.30;
+    const outerFade = 1.0 - smoothstep(1.75, 3.45, dist + edgeWarp);
+    const shade = Math.max(0.0, Math.min(1.0, (0.06 + heroHotspot + corePool + bounceApron) * outerFade));
 
-    colors[i * 3] = shade * (0.96 + corePool * 0.08);
-    colors[i * 3 + 1] = shade * (0.98 + corePool * 0.05);
-    colors[i * 3 + 2] = shade * (0.95 - corePool * 0.08);
+    colors[i * 3] = shade * (0.95 + heroHotspot * 0.24 + corePool * 0.06);
+    colors[i * 3 + 1] = shade * (0.98 + heroHotspot * 0.16 + corePool * 0.04);
+    colors[i * 3 + 2] = shade * (0.95 - heroHotspot * 0.14 - corePool * 0.06);
   }
 
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -142,18 +145,18 @@ export function createAlcoveBackWallGeometry() {
       uvs[uvPtr + 1] = v * 1.15;
 
       // Chiaroscuro vertex-color mask:
-      // - Upper wall fades organically into quiet sanctuary darkness (modulated by vertical bark ridges)
-      // - Deep crevices stay dark; convex lower ridges facing the sunlit clearing emerge subtly in 1-2 cel steps
+      // - Upper 35% fades organically into quiet sanctuary darkness (preserving negative space around sunbeams)
+      // - Lower/mid Chapter-1 root stage (y = 0..3.8) stays receptive to indirect bounce GI with crisp dark crevices
       const ridgeCrest = smoothstep(-0.28, 0.34, radialOffset + rootToeAdvance * 0.45);
       const heightWarp = (fbm2D(x * 0.75 + 5.2, y * 0.38 + 1.4, 2) - 0.5) * 1.15;
-      const heightVisibility = 1.0 - smoothstep(0.95, 4.45, y + heightWarp);
-      const sideFade = 1.0 - smoothstep(0.32 * Math.PI, 0.54 * Math.PI, Math.abs(theta));
+      const heightVisibility = 1.0 - smoothstep(1.85, 5.15, y + heightWarp);
+      const sideFade = 1.0 - smoothstep(0.35 * Math.PI, 0.55 * Math.PI, Math.abs(theta));
 
-      const distToPool = Math.hypot((x - pool.x) * 0.72, (y - 0.85) * 0.85, (z - pool.z) * 0.65);
-      const bounceReach = Math.exp(-distToPool * distToPool * 0.085);
+      const distToStage = Math.hypot((x - pool.x) * 0.65, (y - 1.35) * 0.68, (z - (pool.z - 0.55)) * 0.62);
+      const bounceReach = Math.exp(-distToStage * distToStage * 0.062);
 
-      const creviceShade = 0.16 + ridgeCrest * 0.84;
-      const shade = Math.max(0.0, Math.min(0.96, bounceReach * heightVisibility * sideFade * creviceShade * 1.35));
+      const creviceShade = 0.14 + ridgeCrest * 0.86;
+      const shade = Math.max(0.0, Math.min(0.98, bounceReach * heightVisibility * sideFade * creviceShade * 1.48));
 
       // Subtle cool-shadow crevice to warm-umber ridge tint
       colors[ptr] = shade * (0.94 + ridgeCrest * 0.12);
@@ -255,13 +258,13 @@ export function createRootButtressRibGeometry({
       const toPoolLen = Math.max(0.001, Math.hypot(toPoolX, toPoolZ));
       const facingPool = Math.max(0, (ca * toPoolX + sa * toPoolZ) / toPoolLen);
 
-      const heightFade = 1.0 - smoothstep(0.95, 3.85, y);
-      const distToPool = Math.hypot((x - pool.x) * 0.75, (y - 0.75) * 0.85, (z - pool.z) * 0.75);
-      const bounceReach = Math.exp(-distToPool * distToPool * 0.095);
+      const heightFade = 1.0 - smoothstep(1.65, 4.65, y);
+      const distToStage = Math.hypot((x - pool.x) * 0.68, (y - 1.25) * 0.72, (z - (pool.z - 0.45)) * 0.68);
+      const bounceReach = Math.exp(-distToStage * distToStage * 0.072);
 
       const shade = Math.max(
         0.0,
-        Math.min(0.96, bounceReach * heightFade * (0.16 + Math.pow(facingPool, 0.75) * 0.95))
+        Math.min(0.98, bounceReach * heightFade * (0.16 + Math.pow(facingPool, 0.72) * 0.98))
       );
 
       colors[ptr] = shade * 1.02;

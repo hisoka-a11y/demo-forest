@@ -21,7 +21,8 @@ export function mountTempLightControls({ getLightConfig, setLightConfig, resetLi
     { key: 'tiltXDeg', label: '左右倾角', min: -38, max: 38, step: 0.5, unit: '°' },
     { key: 'tiltZDeg', label: '前后倾角', min: -38, max: 38, step: 0.5, unit: '°' },
     { key: 'beamWidth', label: '光束瘦束 / 粗细', min: 0.3, max: 2.0, step: 0.05, unit: '×' },
-    { key: 'beamSpread', label: '向下发散度', min: 0.0, max: 2.2, step: 0.05, unit: '×' }
+    { key: 'beamSpread', label: '向下发散度', min: 0.0, max: 2.2, step: 0.05, unit: '×' },
+    { key: 'stageBounce', label: '舞台漫反射（主舞台）', min: 0.0, max: 2.2, step: 0.05, unit: '×' }
   ];
 
   host.innerHTML = `
@@ -100,7 +101,8 @@ export function mountTempLightControls({ getLightConfig, setLightConfig, resetLi
       readoutEl.textContent =
         `mood(${cfg.mood}) · pos(${cfg.x.toFixed(2)}, ${cfg.y.toFixed(2)}, ${cfg.z.toFixed(2)}) · ` +
         `angle(${cfg.tiltXDeg.toFixed(1)}°, ${cfg.tiltZDeg.toFixed(1)}°) · ` +
-        `beam(${cfg.beamWidth.toFixed(2)}×, spread ${cfg.beamSpread.toFixed(2)}×)`;
+        `beam(${cfg.beamWidth.toFixed(2)}×, spread ${cfg.beamSpread.toFixed(2)}×) · ` +
+        `bounce(${cfg.stageBounce.toFixed(2)}×)`;
     }
   }
 
