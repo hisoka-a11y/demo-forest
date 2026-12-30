@@ -68,27 +68,30 @@ export function createObsidianEyeMaterial6L({ isPrimary = true, isLateral = fals
           vec2 p = nView.xy - uGazeOffset * 0.055;
           float px = max(fwidth(p.x), fwidth(p.y));
 
-          // 1. Primary upper-left rounded-pixel catchlight (guaranteed >= 2x2..3x3 px even in far in-game view!)
+          // 1. Primary upper-left rounded-pixel catchlight:
+          //    Capped at <= 0.315 so at full Tree Hollow portrait distance (~4-5px eye width) the glint
+          //    stays a crisp jewel highlight instead of flooding 50% of the dark obsidian iris white!
           vec2 c1 = uIsPrimary > 0.5 ? vec2(-0.26, 0.28) : vec2(-0.22, 0.24);
           vec2 d1 = abs(p - c1);
           float dist1 = mix(length(d1), max(d1.x, d1.y), 0.42);
-          float minPxRadius = uIsPrimary > 0.5 ? px * 1.24 : (uIsLateral > 0.5 ? px * 0.90 : px * 0.98);
-          float baseRadius = uIsPrimary > 0.5 ? 0.245 : 0.225;
-          float r1 = max(baseRadius, minPxRadius);
-          float edge1 = max(0.008, px * 0.32);
+          float minPxRadius = uIsPrimary > 0.5 ? px * 0.88 : (uIsLateral > 0.5 ? px * 0.66 : px * 0.72);
+          float baseRadius = uIsPrimary > 0.5 ? 0.235 : 0.210;
+          float maxRadius = uIsPrimary > 0.5 ? 0.310 : 0.275;
+          float r1 = clamp(max(baseRadius, minPxRadius), baseRadius, maxRadius);
+          float edge1 = max(0.008, px * 0.30);
           float spark1 = 1.0 - smoothstep(r1 - edge1, r1 + edge1, dist1);
 
-          // 2. Secondary lower-right twinkle on primary AMEs (fades out cleanly at far distance to avoid 1px noise)
-          float showSecondary = uIsPrimary * (1.0 - smoothstep(0.17, 0.24, px));
+          // 2. Secondary lower-right twinkle on primary AMEs (fades cleanly at Tree Hollow distance)
+          float showSecondary = uIsPrimary * (1.0 - smoothstep(0.15, 0.21, px));
           vec2 c2 = vec2(0.30, -0.26);
-          float r2 = max(0.095, px * 0.68);
+          float r2 = max(0.092, px * 0.62);
           float spark2 = (1.0 - smoothstep(r2 - edge1, r2 + edge1, length(p - c2))) * showSecondary;
 
-          // Crisp ivory-white catchlight strictly below Bloom threshold (~0.68)
-          vec3 glintCol = vec3(0.65, 0.64, 0.61);
-          float p1 = uIsPrimary > 0.5 ? 1.0 : 0.85;
+          // Crisp warm-ivory catchlight strictly below Bloom threshold (0.60-0.68)
+          vec3 glintCol = vec3(0.61, 0.59, 0.55);
+          float p1 = uIsPrimary > 0.5 ? 1.0 : 0.84;
           col = mix(col, glintCol * p1, spark1);
-          col = mix(col, glintCol * 0.78, spark2);
+          col = mix(col, glintCol * 0.76, spark2);
         }
 
         float dist = length(vWorldPos - cameraPosition);
@@ -305,7 +308,7 @@ export function createFurShellMaterial6L({
           vec3 symP = vec3(abs(position.x), position.y, position.z);
           float clearAme = smoothstep(0.072, 0.104, length(symP - vec3(0.075, 0.024, 0.161)));
           float clearAle = smoothstep(0.040, 0.068, length(symP - vec3(0.182, 0.036, 0.111)));
-          float clearPle = smoothstep(0.036, 0.062, length(symP - vec3(0.180, 0.104, -0.029)));
+          float clearPle = smoothstep(0.036, 0.062, length(symP - vec3(0.168, 0.098, -0.031)));
           mask *= clearAme * clearAle * clearPle;
         }
 
@@ -357,25 +360,25 @@ export function createFurShellMaterial6L({
         vec3 V = normalize(cameraPosition - vWorldPos);
         float ndv = clamp(dot(N, V), 0.0, 1.0);
 
-        // Silhouette-only grazing gate: keeps interior surfaces (ndv > 0.34) 100% clean & blotch-free,
-        // while letting full-height chunky (>=2px) backlit plush tufts rim the outer contour!
-        if (ndv > 0.34) discard;
-        float rimFade = 1.0 - smoothstep(0.22, 0.34, ndv);
+        // Silhouette-only grazing gate: keeps interior surfaces clean while forming broad connected
+        // scalloped wool contour clumps (>=2px wide, zero detached 1px white dandruff ticks!).
+        if (ndv > 0.30) discard;
+        float rimFade = 1.0 - smoothstep(0.16, 0.30, ndv);
 
         vec3 p = vObjPos * uStrandDensity;
         vec3 cell = floor(p);
         vec3 f = fract(p) - 0.5;
 
         vec3 rnd = hash33(cell);
-        vec3 jitterOffset = (rnd - 0.5) * 0.22;
+        vec3 jitterOffset = (rnd - 0.5) * 0.18;
         float dist = length(f - jitterOffset);
 
-        float strandHeight = mix(0.62, 1.04, hash31(cell + 17.3));
+        float strandHeight = mix(0.72, 1.05, hash31(cell + 17.3));
         if (uShellLevel > strandHeight) discard;
 
-        // Wide connected cluster radius prevents detached 1-pixel floating dust islands
+        // Broad overlapping wool-clump radius eliminates 1px isolated floating confetti specks
         float t = clamp(uShellLevel / max(0.08, strandHeight), 0.0, 1.0);
-        float maxRadius = mix(0.74, 0.46, pow(t, 0.8)) * mix(0.65, 1.0, rimFade);
+        float maxRadius = mix(0.88, 0.66, pow(t, 0.75)) * mix(0.76, 1.0, rimFade);
         if (dist > maxRadius) discard;
 
         vec3 baseCol = texture2D(uMap, vUv).rgb;
@@ -384,17 +387,18 @@ export function createFurShellMaterial6L({
         float ndl = clamp(dot(N, L) * 0.55 + 0.45, 0.0, 1.0);
         float cel = floor(clamp(ndl, 0.0, 0.999) * 4.0) / 3.0;
 
-        float fresnel = pow(1.0 - ndv, 1.7);
-        float topBacklight = smoothstep(-0.05, 0.85, N.y) * 0.45 + fresnel * 0.75;
+        float fresnel = pow(1.0 - ndv, 1.8);
+        float topBacklight = smoothstep(-0.05, 0.85, N.y) * 0.38 + fresnel * 0.62;
         float sunGate = mix(0.32, 1.0, cel);
 
-        vec3 shadowBase = baseCol * vec3(0.26, 0.32, 0.31);
-        vec3 lit = mix(shadowBase, baseCol * 1.03, cel);
-        vec3 tipTint = mix(baseCol * 1.18, uTipHaloColor, 0.58);
-        lit = mix(lit, tipTint, clamp(uShellLevel * topBacklight * sunGate * 0.70, 0.0, 0.72));
-        lit += uRimColor * fresnel * uShellLevel * sunGate * 0.11;
+        vec3 shadowBase = baseCol * vec3(0.28, 0.31, 0.30);
+        vec3 lit = mix(shadowBase, baseCol * 0.98, cel);
+        vec3 tipTint = mix(baseCol * 1.12, uTipHaloColor, 0.42);
+        lit = mix(lit, tipTint, clamp(uShellLevel * topBacklight * sunGate * 0.56, 0.0, 0.58));
+        lit += uRimColor * fresnel * uShellLevel * sunGate * 0.07;
 
-        lit = min(lit, vec3(0.58));
+        // Strictly below Tree Hollow Bloom threshold across all moods
+        lit = min(lit, vec3(0.42));
 
         float viewDist = length(vWorldPos - cameraPosition);
         float fFactor = clamp(smoothstep(uFogNear, uFogFar, viewDist) * 0.16, 0.0, 0.45);

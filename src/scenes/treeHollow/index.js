@@ -9,7 +9,7 @@ import { mountTempLightControls } from './tempLightControls.js';
 export const treeHollowSceneDef = {
   id: 'tree-hollow',
   title: '林境 · 树洞微光',
-  create({ canvas }) {
+  create({ canvas, switchScene }) {
     const scene = buildTreeHollowScene({ canvas });
     return {
       ...scene,
@@ -23,7 +23,10 @@ export const treeHollowSceneDef = {
           getCreviceEnabled: () => scene.getCreviceEnabled(),
           setCreviceEnabled: (on) => scene.setCreviceEnabled(on),
           getSilkEnabled: () => scene.getSilkEnabled(),
-          setSilkEnabled: (on) => scene.setSilkEnabled(on)
+          setSilkEnabled: (on) => scene.setSilkEnabled(on),
+          getPixelScale: () => scene.getPixelScale(),
+          setPixelScale: (scale) => scene.setPixelScale(scale),
+          onOpenWorkbench: switchScene ? () => switchScene('spider-workbench') : null
         });
       }
     };

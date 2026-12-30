@@ -346,7 +346,7 @@ export function buildSpiderWorkbenchScene({ canvas }) {
   let state = {
     mood: 'studio',
     preset: 'threeQuarter',
-    pixelScale: 3,
+    pixelScale: 2,
     autoSpin: false,
     showGuides: true
   };
@@ -553,7 +553,7 @@ export function buildSpiderWorkbenchScene({ canvas }) {
     },
     setCameraPreset,
     setPixelScale(scale) {
-      const clamped = scale === 1 || scale === 2 ? scale : 3;
+      const clamped = scale === 1 || scale === 3 ? scale : 2;
       state.pixelScale = clamped;
       activePipeline?.setPixelScale(clamped);
       return state.pixelScale;

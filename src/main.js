@@ -5,6 +5,7 @@ import { PixelDofPipeline } from './render/pixelDofPipeline.js';
 import { QUALITY_TIERS } from './state/settings.js';
 import { SCENE_REGISTRY, resolveInitialSceneId } from './scenes/index.js';
 import { SceneManager } from './scenes/sceneManager.js';
+import { createProtagonistStageHost } from './scenes/protagonistStageHost.js';
 
 const stageFrame = document.getElementById('stage-frame');
 const loadingCurtain = document.getElementById('loading-curtain');
@@ -35,7 +36,7 @@ function bootstrapGame() {
 
   const quality = QUALITY_TIERS.ultra;
   const pipeline = new PixelDofPipeline(renderer, {
-    pixelScale: 3,
+    pixelScale: 2,
     dofStrength: 0.72,
     tiltStrength: 0.12,
     bloomStrength: 0.62,
@@ -43,10 +44,17 @@ function bootstrapGame() {
     overlayScale: quality.overlayScale
   });
 
+  const protagonistHost = createProtagonistStageHost({
+    defaultInstar: '6L',
+    defaultPose: 'idle',
+    mountDevOverlay: import.meta.env.DEV
+  });
+
   const sceneManager = new SceneManager({
     registry: SCENE_REGISTRY,
     canvas,
-    pipeline
+    pipeline,
+    actorHost: protagonistHost
   });
 
   function handleResize() {
@@ -73,6 +81,7 @@ function bootstrapGame() {
     window.gameDebug = {
       sceneManager,
       pipeline,
+      protagonist: protagonistHost,
       listScenes: () => sceneManager.listScenes(),
       switchScene: (id) => sceneManager.switchTo(id),
       get activeScene() {

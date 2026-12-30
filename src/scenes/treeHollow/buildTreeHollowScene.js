@@ -4,6 +4,7 @@ import { createHollowTextures } from './hollowTextures.js';
 import {
   HOLLOW_LAYOUT,
   sampleHollowFloorHeight,
+  sampleHollowSurface,
   createHollowFloorGeometry,
   createHollowMossMantleGeometry,
   createAlcoveBackWallGeometry,
@@ -27,7 +28,7 @@ const LIGHT_MOODS = {
     hotspotColor: '#ffebd0',
     hotspotIntensity: 52,
     bounceColor: '#86baa6',
-    bounceIntensity: 6.4,
+    bounceIntensity: 7.6,
     stageBounceColor: '#7ea4a4',
     stageBounceIntensity: 11.4,
     hemiSky: '#1e4248',
@@ -36,6 +37,7 @@ const LIGHT_MOODS = {
     clearColor: '#040c0e',
     fogSunColor: '#152a2e',
     shadowTint: [0.0020, 0.0052, 0.0066],
+    rimColor: [1.04, 0.94, 0.78],
     edgeTint: [1.08, 0.96, 0.82],
     gradeShadow: [-0.006, 0.009, 0.016],
     gradeHighlight: [0.018, 0.011, 0.002],
@@ -64,7 +66,7 @@ const LIGHT_MOODS = {
     hotspotColor: '#fffbe4',
     hotspotIntensity: 62,
     bounceColor: '#98be86',
-    bounceIntensity: 7.2,
+    bounceIntensity: 8.4,
     // Daytime canopy-filtered sage-neutral fill (neutralizes bark's warm orange overshoot so noon never reads as campfire)
     stageBounceColor: '#92ae98',
     stageBounceIntensity: 12.2,
@@ -74,6 +76,7 @@ const LIGHT_MOODS = {
     clearColor: '#040a08',
     fogSunColor: '#10211b',
     shadowTint: [0.0014, 0.0040, 0.0044],
+    rimColor: [0.96, 0.98, 0.80],
     edgeTint: [1.02, 1.02, 0.82],
     gradeShadow: [-0.005, 0.006, 0.009],
     gradeHighlight: [0.011, 0.012, 0.003],
@@ -102,7 +105,7 @@ const LIGHT_MOODS = {
     hotspotColor: '#ffe59c',
     hotspotIntensity: 66,
     bounceColor: '#bda35c',
-    bounceIntensity: 6.8,
+    bounceIntensity: 7.8,
     // Warm ochre-olive bounce paired with smoky ash-umber shadows gives evening golden wood without plum/burgundy shift
     stageBounceColor: '#a29a7c',
     stageBounceIntensity: 11.4,
@@ -112,6 +115,7 @@ const LIGHT_MOODS = {
     clearColor: '#060607',
     fogSunColor: '#211c16',
     shadowTint: [0.0018, 0.0022, 0.0028],
+    rimColor: [1.00, 0.82, 0.52],
     edgeTint: [1.12, 1.00, 0.56],
     gradeShadow: [0.000, 0.003, 0.004],
     gradeHighlight: [0.019, 0.015, -0.010],
@@ -140,7 +144,7 @@ const LIGHT_MOODS = {
     hotspotColor: '#dff0ff',
     hotspotIntensity: 54,
     bounceColor: '#4e88a2',
-    bounceIntensity: 6.2,
+    bounceIntensity: 7.2,
     stageBounceColor: '#6694b4',
     stageBounceIntensity: 12.6,
     hemiSky: '#12263c',
@@ -149,6 +153,7 @@ const LIGHT_MOODS = {
     clearColor: '#02070d',
     fogSunColor: '#0b1b2b',
     shadowTint: [0.0012, 0.0032, 0.0066],
+    rimColor: [0.64, 0.84, 1.00],
     edgeTint: [0.74, 0.92, 1.16],
     gradeShadow: [-0.006, 0.003, 0.016],
     gradeHighlight: [-0.004, 0.008, 0.022],
@@ -365,6 +370,11 @@ export function buildTreeHollowScene({ canvas }) {
   dryLeafMesh.rotation.set(0.02, 0.48, -0.05);
   worldScene.add(dryLeafMesh);
 
+  // Generic stage container for decoupled actors/protagonists (zero entity imports in scene code)
+  const actorRoot = new THREE.Group();
+  actorRoot.name = 'HollowStageActorRoot';
+  worldScene.add(actorRoot);
+
   // 3. Minimal Chiaroscuro Lighting Rig
   const ambientHemi = new THREE.HemisphereLight('#0f221c', '#030605', 0.08);
   worldScene.add(ambientHemi);
@@ -393,9 +403,11 @@ export function buildTreeHollowScene({ canvas }) {
   worldScene.add(heroHotspot);
   worldScene.add(heroHotspot.target);
 
-  // Layer 3A: Soft floor-clearing moss bounce lifting lower root toes & surrounding moss apron
-  const floorBounce = new THREE.PointLight('#a6ca7c', 7.2, 6.8, 1.52);
-  floorBounce.position.set(HOLLOW_LAYOUT.poolCenter.x, 0.82, HOLLOW_LAYOUT.poolCenter.z + 0.10);
+  // Layer 3A: Soft floor-clearing moss bounce lifting lower root toes & surrounding moss apron.
+  // Suspended high enough (y = 1.85, gentle decay) that foreground actors standing in the clearing
+  // receive smooth ambient bounce rather than close-range inverse-square forehead overexposure.
+  const floorBounce = new THREE.PointLight('#a6ca7c', 8.4, 8.4, 1.12);
+  floorBounce.position.set(HOLLOW_LAYOUT.poolCenter.x, 1.85, HOLLOW_LAYOUT.poolCenter.z + 0.14);
   worldScene.add(floorBounce);
 
   // Layer 3B: Dedicated Stage Bounce GI illuminating the Chapter-1 vertical root-bark stage
@@ -419,6 +431,7 @@ export function buildTreeHollowScene({ canvas }) {
   };
   const lightConfig = { ...DEFAULT_LIGHT_CONFIG };
   let activePipeline = null;
+  let pixelScale = 2;
   // A/B toggles (`?shroud=0` / `?crevice=0` / `?silk=0` boot with the respective layer disabled)
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   let shroudEnabled = !searchParams || searchParams.get('shroud') !== '0';
@@ -499,6 +512,7 @@ export function buildTreeHollowScene({ canvas }) {
     forestUniforms.uFogHighColor.value.set(m.clearColor);
     forestUniforms.uFogSunColor.value.set(m.fogSunColor);
     forestUniforms.uShadowTint.value.set(...m.shadowTint);
+    forestUniforms.uRimColor.value.set(...m.rimColor);
 
     canopyCrevice.setMood({
       rimWarm: m.creviceRimWarm,
@@ -592,8 +606,8 @@ export function buildTreeHollowScene({ canvas }) {
     const poolScale = bundleBottomR / 1.06;
     const clampedBounceX = THREE.MathUtils.clamp(tmpLandPos.x, -1.2, 1.2);
     const clampedBounceZ = THREE.MathUtils.clamp(tmpLandPos.z, -0.8, 0.9);
-    floorBounce.position.set(clampedBounceX, tmpLandPos.y + 0.82, clampedBounceZ + 0.10);
-    floorBounce.distance = 6.8;
+    floorBounce.position.set(clampedBounceX, tmpLandPos.y + 1.85, clampedBounceZ + 0.14);
+    floorBounce.distance = 8.4;
     floorBounce.intensity = activeBounceBaseIntensity * lightConfig.stageBounce;
 
     alcoveStageBounce.position.set(clampedBounceX * 0.45 - 0.18, 2.55, 0.72 + clampedBounceZ * 0.16);
@@ -692,6 +706,7 @@ export function buildTreeHollowScene({ canvas }) {
     pipeline.vignetteMin = 0.56;
     pipeline.sunDir.copy(forestUniforms.uSunDir.value);
     pipeline.celestialPresence = 1.0;
+    pipeline.setPixelScale(pixelScale);
     applyLightMood();
   }
 
@@ -751,10 +766,22 @@ export function buildTreeHollowScene({ canvas }) {
     for (const item of disposables) item.dispose();
   }
 
+  // Standard diorama stage contract consumed by SceneManager's decoupled actor host
+  const stage = {
+    id: 'tree-hollow',
+    actorRoot,
+    sampleSurface: sampleHollowSurface,
+    anchors: {
+      // Sunlit warm humus pocket between left & right moss cushions, scaled to palm-miniature 6L (~8-10mm vs ~3cm dry leaf)
+      home: { x: 0.08, z: 0.22, yaw: -0.24, scale: 0.82 }
+    }
+  };
+
   return {
     worldScene,
     overlayScene,
     camera,
+    stage,
     lights: { ambientHemi, skylightSpot, heroHotspot, floorBounce, alcoveStageBounce },
     skylightBeam,
     configurePipeline,
@@ -766,6 +793,15 @@ export function buildTreeHollowScene({ canvas }) {
     },
     getLightConfig() {
       return { ...lightConfig };
+    },
+    getPixelScale() {
+      return pixelScale;
+    },
+    setPixelScale(scale) {
+      const clamped = scale === 1 || scale === 3 ? scale : 2;
+      pixelScale = clamped;
+      activePipeline?.setPixelScale(clamped);
+      return pixelScale;
     },
     getShroudEnabled() {
       return shroudEnabled;
@@ -811,6 +847,8 @@ export function buildTreeHollowScene({ canvas }) {
     },
     resetLightConfig() {
       Object.assign(lightConfig, DEFAULT_LIGHT_CONFIG);
+      pixelScale = 2;
+      activePipeline?.setPixelScale(2);
       applyLightMood();
       applyLightConfig();
       return { ...lightConfig };

@@ -110,6 +110,47 @@ body {
   padding: 7px 10px;
 }
 
+/* Decoupled protagonist stage preview pill (bottom-left, collapsed by default) */
+.protagonist-preview-ctrl {
+  position: fixed;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  z-index: 30;
+  width: 236px;
+  padding: 10px 12px;
+  background: rgba(9, 19, 16, 0.9);
+  border: 1px solid rgba(132, 174, 128, 0.34);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  color: #e4f0da;
+  font-size: 11.5px;
+  backdrop-filter: blur(6px);
+}
+
+.protagonist-preview-ctrl.is-collapsed {
+  width: auto;
+  padding: 7px 10px;
+}
+
+.protagonist-preview-ctrl input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  background: rgba(20, 42, 34, 0.95);
+  border: 1px solid rgba(128, 172, 114, 0.42);
+  cursor: pointer;
+}
+
+.protagonist-preview-ctrl input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 14px;
+  background: #c8ec7a;
+  border: 1px solid #f4ffbe;
+  cursor: pointer;
+}
+
 .tlc-head {
   display: flex;
   align-items: center;

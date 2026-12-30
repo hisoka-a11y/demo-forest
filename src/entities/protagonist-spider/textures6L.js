@@ -14,7 +14,7 @@ function softDither(x, y) {
     [3, 11, 1, 9],
     [15, 7, 13, 5]
   ];
-  return (m[y & 3][x & 3] / 16 - 0.5) * 0.024;
+  return (m[y & 3][x & 3] / 16 - 0.5) * 0.022;
 }
 
 function writePixel(data, w, x, y, rgb, a = 255) {
@@ -30,11 +30,13 @@ const AME_CENTER = { x: 0.33, y: 0.13, rx: 0.30, ry: 0.35 };
 const ALE_CENTER = { x: 0.74, y: 0.19, rx: 0.16, ry: 0.19 };
 
 /**
- * 6L Prosoma / Carapace texture V3.2 (De-noised big clean pixel masses for `pixelScale: 3`):
- * - Clean warm dove-silver face mask (`faceFrost`) + extra-bright fur bridge/rim around AMEs
- * - Bright snowy-oat moustache (`clypeusFrost`) below AMEs
- * - Gentle biscuit-latte outer cheek warmth under ALEs
- * - Soft oat-cream crown halo on top, smooth warm ash-taupe temples & back (zero salt-pepper confetti)
+ * 6L Prosoma / Carapace texture V4 (Painterly Woodland Pixel Masses):
+ * - Warm tea-taupe plush crown hood (`crownCap`) over the upper & rear dome unifies the head with
+ *   the cocoa abdomen and cures the "bald smooth cream plastic egg" look.
+ * - Chunky 2–3px scalloped oat-cream brow fringe ("绒毛刘海") feathers softly between the warm crown
+ *   and the bright warm dove-oat eye mask (`faceFrost`) + creamy-oat moustache (`clypeusFrost`).
+ * - Cohesive warm cinnamon temple sweep flows from behind ALE smoothly into the rear crown hood
+ *   (no isolated cheek blotch).
  */
 export function createCarapaceTexture6L(pal = SPIDER_6L_PALETTE) {
   const w = 64;
@@ -43,7 +45,8 @@ export function createCarapaceTexture6L(pal = SPIDER_6L_PALETTE) {
   const img = ctx.createImageData(w, h);
   const data = img.data;
 
-  const crownMap = createPaletteMapper(pal.crownCream);
+  const capMap = createPaletteMapper(pal.crownCap);
+  const crownTuftMap = createPaletteMapper(pal.crownCream);
   const ashMap = createPaletteMapper(pal.headAsh);
   const faceMap = createPaletteMapper(pal.faceFrost);
   const warmMap = createPaletteMapper(pal.eyeWarmRing);
@@ -61,43 +64,70 @@ export function createCarapaceTexture6L(pal = SPIDER_6L_PALETTE) {
       const nx = -Math.cos(phi) * sinT;
       const nz = Math.sin(phi) * sinT; // +1 = front face (+Z)
 
-      // Very low-frequency soft fur modulation only (no sub-2px grain!)
-      const cluster = fbm2D(nx * 2.6 + 1.7, nz * 2.8 + ny * 2.4 + 2.3, 2);
+      // Broad organic fur cluster modulation (2-4px painterly clumps, zero sub-pixel salt/pepper)
+      const macroClump = fbm2D(nx * 2.4 + 1.7, nz * 2.6 + ny * 2.2 + 2.3, 2);
+      const tuftWave = Math.sin(nx * 9.5 + 0.35) * 0.048 + Math.cos(nx * 5.2 - nz * 3.1) * 0.028;
       const d = softDither(x, y);
-      const jitter = (cluster - 0.5) * 0.04;
+      const jitter = (macroClump - 0.5) * 0.045;
       const absX = Math.abs(nx);
 
       const ameDist = Math.hypot((absX - AME_CENTER.x) / AME_CENTER.rx, (ny - AME_CENTER.y) / AME_CENTER.ry);
       const aleDist = Math.hypot((absX - ALE_CENTER.x) / ALE_CENTER.rx, (ny - ALE_CENTER.y) / ALE_CENTER.ry);
 
-      const inAmeBrightRim = nz > 0.52 && (ameDist < 1.22 || (absX < 0.14 && ny > -0.10 && ny < 0.34));
-      const inOuterWarmCheek =
-        nz > 0.24 &&
+      // Clean bright oat facial bridge & moustache immediately framing the giant black AMEs
+      const inAmeBrightRim = nz > 0.52 && (ameDist < 1.18 || (absX < 0.14 && ny > -0.10 && ny < 0.30));
+      const inClypeus = nz > 0.48 && ny < -0.05 + jitter && ny > -0.60 && absX < 0.50;
+
+      // Chunky scalloped brow-fringe boundary separating bright face mask from warm tea-taupe crown hood
+      const browLineY = 0.38 + tuftWave - absX * 0.14 + jitter;
+      const inBrowFringe =
+        nz > 0.28 &&
+        ny >= browLineY - 0.08 &&
+        ny < browLineY + 0.13 &&
+        absX < 0.72;
+
+      // Warm tea-taupe plush crown hood spanning upper dome and sweeping down the rear carapace
+      const hoodLineY = nz > 0.10 ? browLineY + 0.11 : 0.16 + jitter;
+      const inCrownHood = ny >= hoodLineY;
+
+      // Cohesive warm-cinnamon temple sweep wrapping smoothly from behind ALE into the rear hood
+      const inTempleSweep =
         !inAmeBrightRim &&
-        ((aleDist < 1.35 && ny < 0.26) || (absX > 0.52 && absX < 0.86 && ny > -0.36 && ny < 0.14));
+        !inClypeus &&
+        !inCrownHood &&
+        absX > 0.56 &&
+        nz > -0.22 &&
+        nz < 0.58 &&
+        ny > -0.34 &&
+        ny < 0.38 + jitter &&
+        (aleDist < 1.48 || (absX > 0.68 && nz < 0.34));
 
-      const inClypeus = nz > 0.48 && ny < -0.05 + jitter && ny > -0.60 && absX < 0.52;
-      const inFace = nz > 0.20 + jitter && ny > -0.62 && ny < 0.74 + jitter;
-
-      const crownBlend = Math.max(0, Math.min(1, (ny + jitter - 0.44) / 0.30)) * (nz > -0.55 ? 1.0 : 0.45);
-      const useCrown = crownBlend + d * 2.2 > 0.50;
+      const inFace = nz > 0.20 + jitter && ny > -0.62 && ny < browLineY + 0.06;
 
       let rgb;
       if (inClypeus) {
-        rgb = clypeusMap(0.58 + (cluster - 0.5) * 0.10 + d);
+        rgb = clypeusMap(0.56 + (macroClump - 0.5) * 0.12 + d);
       } else if (inAmeBrightRim) {
-        rgb = clypeusMap(0.50 + (cluster - 0.5) * 0.08 + d);
-      } else if (inOuterWarmCheek) {
-        rgb = warmMap(0.52 + (cluster - 0.5) * 0.10 + d);
-      } else if (useCrown) {
-        rgb = crownMap(0.48 + Math.max(0, ny - 0.50) * 0.42 + (cluster - 0.5) * 0.10 + d);
+        rgb = clypeusMap(0.46 + (macroClump - 0.5) * 0.10 + d);
+      } else if (inBrowFringe) {
+        // Soft sunlit oat-taupe "bangs" feathering organically into the tea-taupe hood
+        const tuftLift = 0.44 + (macroClump - 0.5) * 0.18 + Math.max(0, 0.55 - absX) * 0.14;
+        rgb = crownTuftMap(tuftLift + d);
+      } else if (inCrownHood) {
+        // Smooth painterly warm tea-taupe velvet hood (stays cleanly within crownCap tones so overhead
+        // Tree Hollow spotlights never punch pale blotches into the top of the head)
+        const crestGlow = Math.max(0, ny - 0.68) * 0.34 * (nz > -0.35 ? 1.0 : 0.35);
+        const rearDeepen = nz < -0.25 ? 0.14 : 0.0;
+        rgb = capMap(0.48 + crestGlow + (macroClump - 0.5) * 0.18 - rearDeepen + d);
+      } else if (inTempleSweep) {
+        rgb = warmMap(0.48 + (macroClump - 0.5) * 0.14 + Math.max(0, ny) * 0.10 + d);
       } else if (inFace) {
-        rgb = faceMap(0.54 + (cluster - 0.5) * 0.10 + Math.max(0, ny) * 0.08 + d);
+        rgb = faceMap(0.54 + (macroClump - 0.5) * 0.12 + Math.max(0, ny) * 0.08 + d);
       } else if (ny < -0.46) {
-        rgb = ashMap(0.26 + (cluster - 0.5) * 0.08 + d);
+        rgb = ashMap(0.24 + (macroClump - 0.5) * 0.08 + d);
       } else {
-        const rearShade = nz < -0.34 ? 0.07 : 0.0;
-        rgb = ashMap(0.52 + (cluster - 0.5) * 0.10 + Math.max(0, ny) * 0.14 - rearShade + d);
+        const rearShade = nz < -0.34 ? 0.10 : 0.0;
+        rgb = ashMap(0.50 + (macroClump - 0.5) * 0.12 + Math.max(0, ny) * 0.14 - rearShade + d);
       }
 
       writePixel(data, w, x, y, rgb);
@@ -109,11 +139,8 @@ export function createCarapaceTexture6L(pal = SPIDER_6L_PALETTE) {
 }
 
 /**
- * 6L Velvety Abdomen texture V3.2 (De-noised):
- * Removed sub-2px flank streaks (`chevA/chevB`) that broke into noisy speckles at `pixelScale: 3`.
- * Keeps only two bold, readable graphic markings on smooth cocoa-taupe velvet:
- * 1) Curved creamy-silver front shoulder collar
- * 2) Clean cute dorsal oval spot
+ * 6L Velvety Abdomen texture V4 (Cohesive Woodland Cocoa Velvet + Soft Oat Collar/Spot):
+ * Clean large graphic pixel masses with subtle warm directional fur-clump depth.
  */
 export function createAbdomenTexture6L(pal = SPIDER_6L_PALETTE) {
   const w = 64;
@@ -139,7 +166,7 @@ export function createAbdomenTexture6L(pal = SPIDER_6L_PALETTE) {
 
       const fur = fbm2D(nx * 2.6 + 3.2, nz * 2.8 + ny * 2.4 + 5.1, 2);
       const d = softDither(x, y);
-      const jitter = (fur - 0.5) * 0.04;
+      const jitter = (fur - 0.5) * 0.045;
       const absX = Math.abs(nx);
 
       const collarCenterZ = 0.60 - absX * absX * 0.50;
@@ -153,13 +180,13 @@ export function createAbdomenTexture6L(pal = SPIDER_6L_PALETTE) {
 
       let rgb;
       if (inCollar) {
-        rgb = creamMap(0.52 + Math.max(0, ny) * 0.18 + (fur - 0.5) * 0.08 + d);
+        rgb = creamMap(0.50 + Math.max(0, ny) * 0.18 + (fur - 0.5) * 0.10 + d);
       } else if (inMedallion) {
-        rgb = creamMap(0.56 + (fur - 0.5) * 0.08 + d);
+        rgb = creamMap(0.54 + (fur - 0.5) * 0.10 + d);
       } else if (ny < -0.36) {
         rgb = umberMap(0.24 + (fur - 0.5) * 0.08 + d);
       } else {
-        rgb = umberMap(0.48 + (fur - 0.5) * 0.09 + Math.max(0, ny) * 0.14 + d);
+        rgb = umberMap(0.48 + (fur - 0.5) * 0.12 + Math.max(0, ny) * 0.15 + d);
       }
 
       writePixel(data, w, x, y, rgb);
@@ -171,8 +198,9 @@ export function createAbdomenTexture6L(pal = SPIDER_6L_PALETTE) {
 }
 
 /**
- * Clean 2-ring leg texture V3.2 (`24x32`, NearestFilter):
- * Smooth medium warm-taupe base with ONE crisp dark espresso band centered on each segment.
+ * Plush Banded Leg texture V4 (`24x32`, NearestFilter):
+ * Warm mid-taupe fur with a soft-shouldered warm dark-cocoa band (feathered by warm cinnamon
+ * transition edges + subtle organic wave so legs read as fuzzy tabby fur, never black tape).
  */
 export function createBandedLegTexture6L(pal = SPIDER_6L_PALETTE) {
   const w = 24;
@@ -182,6 +210,7 @@ export function createBandedLegTexture6L(pal = SPIDER_6L_PALETTE) {
   const data = img.data;
 
   const darkMap = createPaletteMapper(pal.legDark);
+  const warmMap = createPaletteMapper(pal.legWarmJoint);
   const frostMap = createPaletteMapper(pal.legFrost);
 
   for (let y = 0; y < h; y++) {
@@ -189,12 +218,18 @@ export function createBandedLegTexture6L(pal = SPIDER_6L_PALETTE) {
     for (let x = 0; x < w; x++) {
       const u = x / w;
       const d = softDither(x, y);
-      const dorsalLift = Math.sin(u * Math.PI) * 0.12;
-      const inMidDarkBand = v > 0.36 && v < 0.64;
+      const dorsalLift = Math.sin(u * Math.PI) * 0.14;
+      const organicWave = Math.sin(u * Math.PI * 4.0) * 0.025;
+      const bandV = v + organicWave;
 
-      const rgb = inMidDarkBand
-        ? darkMap(0.42 + dorsalLift * 0.4 + d)
-        : frostMap(0.52 + dorsalLift + d);
+      let rgb;
+      if (bandV > 0.39 && bandV < 0.61) {
+        rgb = darkMap(0.46 + dorsalLift * 0.45 + d);
+      } else if ((bandV > 0.31 && bandV <= 0.39) || (bandV >= 0.61 && bandV < 0.69)) {
+        rgb = warmMap(0.44 + dorsalLift * 0.6 + d);
+      } else {
+        rgb = frostMap(0.50 + dorsalLift + d);
+      }
 
       writePixel(data, w, x, y, rgb);
     }
@@ -205,8 +240,8 @@ export function createBandedLegTexture6L(pal = SPIDER_6L_PALETTE) {
 }
 
 /**
- * Clean Plush Pedipalp texture V3.2 (`24x16`, NearestFilter):
- * Smooth warm-taupe root transitioning cleanly into snowy-oat mitten tips.
+ * Cozy Plush Pedipalp texture V4 (`24x16`, NearestFilter):
+ * Warm taupe cheek root -> subtle cinnamon mid-knuckle -> soft warm-oat fuzzy mitten brush tip.
  */
 export function createPedipalpTexture6L(pal = SPIDER_6L_PALETTE) {
   const w = 24;
@@ -216,6 +251,7 @@ export function createPedipalpTexture6L(pal = SPIDER_6L_PALETTE) {
   const data = img.data;
 
   const baseMap = createPaletteMapper(pal.palpBase);
+  const warmMap = createPaletteMapper(pal.palpKneeWarm);
   const tipMap = createPaletteMapper(pal.palpTipFrost);
 
   for (let y = 0; y < h; y++) {
@@ -224,11 +260,13 @@ export function createPedipalpTexture6L(pal = SPIDER_6L_PALETTE) {
       const d = softDither(x, y);
 
       let rgb;
-      if (u > 0.44) {
-        const tipLift = (u - 0.44) / 0.56;
-        rgb = tipMap(0.46 + tipLift * 0.36 + d);
+      if (u > 0.50) {
+        const tipLift = (u - 0.50) / 0.50;
+        rgb = tipMap(0.46 + tipLift * 0.34 + d);
+      } else if (u > 0.28) {
+        rgb = warmMap(0.46 + (u - 0.28) * 0.6 + d);
       } else {
-        rgb = baseMap(0.46 + u * 0.30 + d);
+        rgb = baseMap(0.42 + u * 0.35 + d);
       }
 
       writePixel(data, w, x, y, rgb);

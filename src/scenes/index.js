@@ -6,10 +6,10 @@ import { spiderWorkbenchSceneDef } from './spiderWorkbench/index.js';
  * Adding a new diorama stage only requires creating an isolated directory under `src/scenes/<name>/`
  * and registering its scene descriptor here — zero changes needed in `src/main.js`.
  *
- * On `feat/spider-workbench`, default boot points to `spider-workbench` for rapid character sculpting
- * (use the "回树洞" button or `?scene=tree-hollow` to jump back to Chapter 1 anytime).
+ * Default boot enters Chapter 1 Home Sanctuary (`tree-hollow`) with the decoupled protagonist hosted
+ * onto its `stage`; jump to `spider-workbench` anytime via the header button or `?scene=spider-workbench`.
  */
-export const DEFAULT_SCENE_ID = spiderWorkbenchSceneDef.id;
+export const DEFAULT_SCENE_ID = treeHollowSceneDef.id;
 
 export const SCENE_REGISTRY = {
   [treeHollowSceneDef.id]: treeHollowSceneDef,

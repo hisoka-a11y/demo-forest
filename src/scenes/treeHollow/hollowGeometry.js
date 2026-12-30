@@ -122,6 +122,32 @@ export function evalHollowMossGrowth(x, z) {
 }
 
 /**
+ * Evaluates the exact visible top surface height at world (x, z), accounting for both the
+ * sculpted humus underbed and any elevated 3D moss cushion sitting above it.
+ */
+export function sampleHollowSurfaceHeight(x, z) {
+  const baseY = sampleHollowFloorHeight(x, z);
+  const moss = evalHollowMossGrowth(x, z);
+  const mossWeight = smoothstep(0.06, 0.26, moss.coverage);
+  return baseY + moss.thickness * mossWeight;
+}
+
+/**
+ * Returns the world-space surface height and unit normal at (x, z) so any staged actor or prop
+ * can ground cleanly onto humus channels or mossy cushions without knowing hollow geometry internals.
+ */
+export function sampleHollowSurface(x, z, outNormal = new THREE.Vector3()) {
+  const eps = 0.06;
+  const y = sampleHollowSurfaceHeight(x, z);
+  const hL = sampleHollowSurfaceHeight(x - eps, z);
+  const hR = sampleHollowSurfaceHeight(x + eps, z);
+  const hB = sampleHollowSurfaceHeight(x, z - eps);
+  const hF = sampleHollowSurfaceHeight(x, z + eps);
+  outNormal.set(hL - hR, 2.0 * eps, hB - hF).normalize();
+  return { y, normal: outNormal };
+}
+
+/**
  * Pure decayed wood-humus & loam underbed mesh dissolving invisibly into surrounding darkness.
  * Darkens damp contact rims immediately beneath the elevated 3D moss cushions while letting
  * exposed warm humus channels breathe naturally between colonies.

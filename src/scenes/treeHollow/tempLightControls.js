@@ -11,7 +11,10 @@ export function mountTempLightControls({
   getCreviceEnabled,
   setCreviceEnabled,
   getSilkEnabled,
-  setSilkEnabled
+  setSilkEnabled,
+  getPixelScale,
+  setPixelScale,
+  onOpenWorkbench
 }) {
   const host = document.createElement('aside');
   host.className = 'temp-light-ctrl';
@@ -22,6 +25,12 @@ export function mountTempLightControls({
     { key: 'noon', label: '正午清光' },
     { key: 'dusk', label: '黄昏暖金' },
     { key: 'moon', label: '月光' }
+  ];
+
+  const pixelScales = [
+    { scale: 3, label: '粗 3×' },
+    { scale: 2, label: '实机 2×' },
+    { scale: 1, label: '原生 1×' }
   ];
 
   const controlsSpec = [
@@ -39,6 +48,7 @@ export function mountTempLightControls({
     <div class="tlc-head">
       <span class="tlc-title">光源调试（临时）</span>
       <div class="tlc-head-actions">
+        ${typeof onOpenWorkbench === 'function' ? '<button type="button" class="tlc-btn" data-action="workbench">工作台</button>' : ''}
         <button type="button" class="tlc-btn" data-action="reset">重置</button>
         <button type="button" class="tlc-btn" data-action="toggle" aria-expanded="true">收起</button>
       </div>
@@ -49,6 +59,13 @@ export function mountTempLightControls({
           .map((m) => `<button type="button" class="tlc-btn tlc-mood-btn" data-mood="${m.key}">${m.label}</button>`)
           .join('')}
       </div>
+      ${typeof setPixelScale === 'function'
+        ? `<div class="tlc-moods" style="grid-template-columns: repeat(3, minmax(0, 1fr));" role="group" aria-label="像素精度档位">
+            ${pixelScales
+              .map((p) => `<button type="button" class="tlc-btn" data-pixel="${p.scale}">${p.label}</button>`)
+              .join('')}
+          </div>`
+        : ''}
       ${typeof setShroudEnabled === 'function'
         ? `<button type="button" class="tlc-btn tlc-shroud-btn" data-action="shroud"></button>`
         : ''}
@@ -89,9 +106,27 @@ export function mountTempLightControls({
   const toggleBtn = host.querySelector('[data-action="toggle"]');
   const resetBtn = host.querySelector('[data-action="reset"]');
   const copyBtn = host.querySelector('[data-action="copy"]');
+  const workbenchBtn = host.querySelector('[data-action="workbench"]');
+  workbenchBtn?.addEventListener('click', () => onOpenWorkbench?.());
   const readoutEl = host.querySelector('[data-readout]');
   const moodBtns = Array.from(host.querySelectorAll('[data-mood]'));
+  const pixelBtns = Array.from(host.querySelectorAll('[data-pixel]'));
   const shroudBtn = host.querySelector('[data-action="shroud"]');
+
+  function syncPixelBtns() {
+    if (!pixelBtns.length || typeof getPixelScale !== 'function') return;
+    const current = getPixelScale();
+    for (const btn of pixelBtns) {
+      btn.classList.toggle('is-active', Number(btn.dataset.pixel) === current);
+    }
+  }
+  for (const btn of pixelBtns) {
+    btn.addEventListener('click', () => {
+      setPixelScale?.(Number(btn.dataset.pixel));
+      syncPixelBtns();
+    });
+  }
+  syncPixelBtns();
 
   function syncShroudBtn() {
     if (!shroudBtn) return;
@@ -180,6 +215,7 @@ export function mountTempLightControls({
 
   resetBtn?.addEventListener('click', () => {
     syncUI(resetLightConfig());
+    syncPixelBtns();
   });
 
   let collapsed = false;

@@ -143,11 +143,13 @@ function buildCheliceraGeometry6L() {
  * and sweeps down-and-inward into a plump frosty-white brush framing the emerald chelicerae!
  */
 function buildCurvedPedipalpGeometry6L(side) {
+  // Snug cheek-hugging teardrop muffs that blend organically into the snowy moustache
+  // framing the petite emerald chelicerae without jutting forward like loose tubes.
   const curve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0.0, 0.0, 0.0),                         // tucked smoothly into lower cheek
-    new THREE.Vector3(side * 0.010, -0.016, 0.050),           // cozy cheek shoulder bend
-    new THREE.Vector3(-side * 0.016, -0.058, 0.076),          // plump fluffy mid-tarsus
-    new THREE.Vector3(-side * 0.052, -0.096, 0.066)           // inward-folded "揣手手" snowy tip framing chelicerae
+    new THREE.Vector3(side * 0.008, -0.014, 0.036),           // soft cheek shoulder swell
+    new THREE.Vector3(-side * 0.020, -0.054, 0.054),          // fluffy mid-muff curving inward
+    new THREE.Vector3(-side * 0.056, -0.090, 0.044)           // cozy inward-folded kitten-muff tip
   ]);
 
   const tubularSegs = 16;
@@ -163,12 +165,11 @@ function buildCurvedPedipalpGeometry6L(side) {
     curve.getPointAt(u, center);
     v.fromBufferAttribute(pos, i).sub(center);
 
-    // Taper smoothly at root, plump fluffy mitten along lower half, gently rounded brush tip
-    // Plump smooth plush mitten (no noisy Voronoi shells needed on 5px-wide pedipalps!)
-    let r = 0.031 + Math.sin(Math.pow(u, 0.72) * Math.PI) * 0.022;
-    if (u > 0.72) {
-      const tipT = (u - 0.72) / 0.28;
-      r *= 1.0 - tipT * tipT * 0.52;
+    // Fuller fluffy cheek muff gently tapering toward the inward mitten brush tip
+    let r = 0.026 + Math.sin(Math.pow(u, 0.80) * Math.PI) * 0.020;
+    if (u > 0.68) {
+      const tipT = (u - 0.68) / 0.32;
+      r *= 1.0 - tipT * tipT * 0.56;
     }
     v.multiplyScalar(r).add(center);
     pos.setXYZ(i, v.x, v.y, v.z);
@@ -318,7 +319,7 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
       map: carapaceTex,
       dappleStrength: 0.0,
       celSteps: 4.0,
-      rimStrength: 0.22,
+      rimStrength: 0.08,
       fogScale: 0.20
     })
   );
@@ -327,7 +328,7 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
       map: abdomenTex,
       dappleStrength: 0.0,
       celSteps: 4.0,
-      rimStrength: 0.24,
+      rimStrength: 0.10,
       fogScale: 0.20
     })
   );
@@ -336,7 +337,7 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
       map: legTex,
       dappleStrength: 0.0,
       celSteps: 4.0,
-      rimStrength: 0.20,
+      rimStrength: 0.05,
       fogScale: 0.20
     })
   );
@@ -345,7 +346,7 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
       color: pal.legFrost[2],
       dappleStrength: 0.0,
       celSteps: 4.0,
-      rimStrength: 0.18,
+      rimStrength: 0.05,
       fogScale: 0.20
     })
   );
@@ -354,7 +355,7 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
       map: palpTex,
       dappleStrength: 0.0,
       celSteps: 4.0,
-      rimStrength: 0.22,
+      rimStrength: 0.10,
       fogScale: 0.20
     })
   );
@@ -363,7 +364,7 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
       color: pal.pawTipColor,
       dappleStrength: 0.0,
       celSteps: 3.0,
-      rimStrength: 0.14,
+      rimStrength: 0.05,
       fogScale: 0.20
     })
   );
@@ -373,17 +374,17 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   const eyeLateralMat = track(createObsidianEyeMaterial6L({ isPrimary: false, isLateral: true }));
   const eyeRimPrimaryMat = track(
     createEyeRimMaterial6L(pal, {
-      baseColor: pal.clypeusFrost[2],
-      minFloor: 0.54,
-      maxLum: 0.50,
+      baseColor: pal.faceFrost[2],
+      minFloor: 0.44,
+      maxLum: 0.36,
       frontClipZ: 0.24
     })
   );
   const eyeRimLateralMat = track(
     createEyeRimMaterial6L(pal, {
       baseColor: pal.faceFrost[1],
-      minFloor: 0.40,
-      maxLum: 0.34,
+      minFloor: 0.32,
+      maxLum: 0.24,
       frontClipZ: 0.08
     })
   );
@@ -407,15 +408,15 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   carapaceMesh.receiveShadow = true;
   bodyRoot.add(carapaceMesh);
 
-  // De-noised 2-layer outer silhouette fur halo (chunky >=2px backlit crown tufts, zero interior blotches!)
+  // Snug 1-layer chunky scalloped wool contour shell (clean continuous plush dome, zero pebble bumps or 1px dust)
   addFurShells(carapaceMesh, carapaceGeo, track, {
     map: carapaceTex,
-    levels: [0.50, 0.92],
-    shellLength: 0.017,
-    strandDensity: 14.0,
-    crownBoost: 0.36,
+    levels: [0.62],
+    shellLength: 0.010,
+    strandDensity: 8.5,
+    crownBoost: 0.20,
     eyeMask: true,
-    droop: 0.08
+    droop: 0.04
   });
 
   // 8 Glossy Obsidian Eyes + 1-Pixel Light Plush Eyelid Socket Outlines!
@@ -479,11 +480,11 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
 
   // (Sub-2px vestigial PME pinheads intentionally omitted per 3x pixel de-noising budget!)
 
-  // Pair 3: Glossy PLE upper-rear temple eyes sit directly on light temple fur with zero bulging rim bleed
-  addEye('EyePLE_L', [0.028, 0.028, 0.024], [-0.180, 0.104, 0.026], -1.42, -0.06, eyeLateralMat, {
+  // Pair 3: Glossy PLE upper-rear temple eyes nestled snugly into temple fur (zero 3/4 silhouette protrusion)
+  addEye('EyePLE_L', [0.027, 0.027, 0.022], [-0.168, 0.098, 0.024], -1.42, -0.06, eyeLateralMat, {
     rimExpand: 0
   });
-  addEye('EyePLE_R', [0.028, 0.028, 0.024], [0.180, 0.104, 0.026], 1.42, -0.06, eyeLateralMat, {
+  addEye('EyePLE_R', [0.027, 0.027, 0.022], [0.168, 0.098, 0.024], 1.42, -0.06, eyeLateralMat, {
     rimExpand: 0
   });
 
@@ -503,11 +504,11 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   chelR.castShadow = true;
   bodyRoot.add(chelR);
 
-  // Continuous Curved Plush Pedipalps folding inward ("揣手手") beside/in front of the jade chelicerae
+  // Continuous Curved Plush Pedipalps folding inward ("揣手手") hugging the snowy cheeks beside chelicerae
   function buildPedipalp(side) {
     const pivot = new THREE.Group();
     pivot.name = side < 0 ? 'Pedipalp_L' : 'Pedipalp_R';
-    pivot.position.set(side * 0.098, -0.056, 0.186);
+    pivot.position.set(side * 0.092, -0.050, 0.174);
     bodyRoot.add(pivot);
 
     const palpGeo = track(buildCurvedPedipalpGeometry6L(side));
@@ -538,19 +539,19 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   const abdomenGeo = track(buildAbdomenGeometry6L());
   const abdomenMesh = new THREE.Mesh(abdomenGeo, abdomenMat);
   abdomenMesh.name = 'Abdomen6L';
-  abdomenMesh.position.set(0, 0.006, -0.182);
+  abdomenMesh.position.set(0, 0.008, -0.158);
   abdomenMesh.castShadow = true;
   abdomenMesh.receiveShadow = true;
   abdomenRoot.add(abdomenMesh);
 
   addFurShells(abdomenMesh, abdomenGeo, track, {
     map: abdomenTex,
-    levels: [0.50, 0.92],
-    shellLength: 0.017,
-    strandDensity: 14.0,
-    crownBoost: 0.30,
+    levels: [0.64],
+    shellLength: 0.011,
+    strandDensity: 9.0,
+    crownBoost: 0.22,
     eyeMask: false,
-    droop: 0.08
+    droop: 0.05
   });
 
   // Tiny tucked rear spinnerets at lower abdomen tip
@@ -558,7 +559,7 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   spinGeo.rotateX(-Math.PI * 0.55);
   for (const s of [-1, 1]) {
     const sp = new THREE.Mesh(spinGeo, darkJointMat);
-    sp.position.set(s * 0.020, -0.036, -0.395);
+    sp.position.set(s * 0.020, -0.034, -0.370);
     abdomenRoot.add(sp);
   }
 
@@ -594,8 +595,9 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   group.add(legsRoot);
 
   const legs = legSpecs.map((spec) => {
-    const upperGeo = track(buildLimbSegmentGeometry(spec.l1, spec.r1 * 0.94, spec.r1 * 0.88, 0.22, 9));
-    const lowerGeo = track(buildLimbSegmentGeometry(spec.l2, spec.r2 * 0.96, spec.r2 * 0.84, 0.14, 9));
+    // Soft plush barrel taper (slightly fuller cozy thigh, gently tapered fuzzy shin into dark bean paw)
+    const upperGeo = track(buildLimbSegmentGeometry(spec.l1, spec.r1 * 1.04, spec.r1 * 0.88, 0.24, 9));
+    const lowerGeo = track(buildLimbSegmentGeometry(spec.l2, spec.r2 * 0.98, spec.r2 * 0.78, 0.18, 9));
 
     const upperMesh = new THREE.Mesh(upperGeo, legMat);
     upperMesh.castShadow = true;
@@ -608,7 +610,7 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
     legsRoot.add(lowerMesh);
 
     const kneeMesh = new THREE.Mesh(kneeCapGeo, legJointLightMat);
-    kneeMesh.scale.setScalar(spec.r1 * 0.82);
+    kneeMesh.scale.setScalar(spec.r1 * 0.94);
     kneeMesh.castShadow = true;
     legsRoot.add(kneeMesh);
 

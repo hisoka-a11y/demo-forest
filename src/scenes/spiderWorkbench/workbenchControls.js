@@ -13,8 +13,8 @@ export function mountWorkbenchControls({ scene, switchScene }) {
   const presetEntries = Object.entries(CAMERA_PRESETS);
   const poseEntries = Object.entries(PROTAGONIST_POSES);
   const pixelScales = [
-    { scale: 3, label: '实机 3×' },
-    { scale: 2, label: '细 2×' },
+    { scale: 3, label: '粗 3×' },
+    { scale: 2, label: '实机 2×' },
     { scale: 1, label: '原生 1×' }
   ];
 

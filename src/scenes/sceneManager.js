@@ -4,10 +4,11 @@
  * and resetting shared pipeline overrides before initializing the next scene.
  */
 export class SceneManager {
-  constructor({ registry, canvas, pipeline }) {
+  constructor({ registry, canvas, pipeline, actorHost = null }) {
     this.registry = registry;
     this.canvas = canvas;
     this.pipeline = pipeline;
+    this.actorHost = actorHost;
     this.activeId = null;
     this.activeScene = null;
     this.activeOverlayUI = null;
@@ -48,6 +49,9 @@ export class SceneManager {
     nextScene.configurePipeline?.(this.pipeline);
     this._applyViewportToActive();
 
+    // Bind decoupled actor host only when the scene declares a playable `stage` contract
+    this.actorHost?.attach?.(nextScene.stage || null);
+
     if (typeof nextScene.mountOverlayUI === 'function') {
       this.activeOverlayUI = nextScene.mountOverlayUI() || null;
     }
@@ -67,6 +71,7 @@ export class SceneManager {
 
   update(dt, elapsed) {
     this.activeScene?.update?.(dt, elapsed);
+    this.actorHost?.update?.(dt, elapsed);
   }
 
   render() {
@@ -78,6 +83,7 @@ export class SceneManager {
 
   dispose() {
     this._teardownActive();
+    this.actorHost?.dispose?.();
   }
 
   _applyViewportToActive() {
@@ -92,6 +98,7 @@ export class SceneManager {
   }
 
   _teardownActive() {
+    this.actorHost?.detach?.();
     this.activeOverlayUI?.dispose?.();
     this.activeOverlayUI = null;
     this.activeScene?.dispose?.();
