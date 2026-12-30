@@ -111,12 +111,23 @@ export function createObsidianEyeMaterial6L({ isPrimary = true, isLateral = fals
  * - Recessed slightly along local `-Z` so in 90° side profile it hugs the furry socket base
  *   naturally without wrapping across the protruding glassy cornea in mid-air.
  */
-export function createEyeRimMaterial6L(pal = SPIDER_6L_PALETTE) {
+export function createEyeRimMaterial6L(
+  pal = SPIDER_6L_PALETTE,
+  {
+    baseColor = pal.clypeusFrost[2],
+    minFloor = 0.55,
+    maxLum = 0.50,
+    frontClipZ = 0.30
+  } = {}
+) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
     uniforms: {
       uSunDir: forestUniforms.uSunDir,
-      uBaseColor: { value: new THREE.Color(pal.clypeusFrost[2]) },
+      uBaseColor: { value: new THREE.Color(baseColor) },
+      uMinFloor: { value: minFloor },
+      uMaxLum: { value: maxLum },
+      uFrontClipZ: { value: frontClipZ },
       uFogLowColor: forestUniforms.uFogLowColor,
       uFogHighColor: forestUniforms.uFogHighColor,
       uFogNear: forestUniforms.uFogNear,
@@ -125,10 +136,12 @@ export function createEyeRimMaterial6L(pal = SPIDER_6L_PALETTE) {
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
+      varying vec3 vLocalDir;
 
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
+        vLocalDir = normalize(position);
         // Flip inverted BackSide normal outward so lighting matches surrounding face fur
         vWorldNormal = normalize(mat3(modelMatrix) * (-normal));
         gl_Position = projectionMatrix * viewMatrix * wp;
@@ -137,6 +150,9 @@ export function createEyeRimMaterial6L(pal = SPIDER_6L_PALETTE) {
     fragmentShader: /* glsl */ `
       uniform vec3 uSunDir;
       uniform vec3 uBaseColor;
+      uniform float uMinFloor;
+      uniform float uMaxLum;
+      uniform float uFrontClipZ;
       uniform vec3 uFogLowColor;
       uniform vec3 uFogHighColor;
       uniform float uFogNear;
@@ -144,16 +160,20 @@ export function createEyeRimMaterial6L(pal = SPIDER_6L_PALETTE) {
 
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
+      varying vec3 vLocalDir;
 
       void main() {
+        // Clip the protruding front hemisphere so the socket collar hugs the fur base
+        // and never spills stray bright 1px flecks around protruding eyes in side/3/4 profile!
+        if (vLocalDir.z > uFrontClipZ) discard;
+
         vec3 N = normalize(vWorldNormal);
         vec3 L = normalize(uSunDir);
 
-        // High soft floor (0.55) ensures the 1px rim separates black eyes even on the shaded cheek
         float ndl = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
         float tier = floor(ndl * 3.0) / 2.0;
-        vec3 col = uBaseColor * mix(0.55, 0.96, tier);
-        col = min(col, vec3(0.52));
+        vec3 col = uBaseColor * mix(uMinFloor, 0.96, tier);
+        col = min(col, vec3(uMaxLum));
 
         float dist = length(vWorldPos - cameraPosition);
         float fFactor = clamp(smoothstep(uFogNear, uFogFar, dist) * 0.14, 0.0, 0.45);
@@ -279,10 +299,14 @@ export function createFurShellMaterial6L({
         float mask = topBoost * bellyTrim;
 
         if (uEyeMask > 0.5) {
-          float frontFace = smoothstep(0.05, 0.16, position.z);
-          float eyeBand = (1.0 - smoothstep(0.06, 0.18, abs(position.y - 0.02)))
-                        * (1.0 - smoothstep(0.14, 0.23, abs(position.x)));
-          mask *= 1.0 - frontFace * eyeBand * 0.94;
+          // Exact symmetric 3D clearance around AME, ALE, and PLE sockets in carapace local space
+          // (carapaceMesh sits at z = +0.055 inside bodyRoot), preventing silhouette fur tufts from
+          // poking stray bright 1px flecks through/around the protruding small side eyes!
+          vec3 symP = vec3(abs(position.x), position.y, position.z);
+          float clearAme = smoothstep(0.072, 0.104, length(symP - vec3(0.075, 0.024, 0.161)));
+          float clearAle = smoothstep(0.040, 0.068, length(symP - vec3(0.182, 0.036, 0.111)));
+          float clearPle = smoothstep(0.036, 0.062, length(symP - vec3(0.180, 0.104, -0.029)));
+          mask *= clearAme * clearAle * clearPle;
         }
 
         vFurMask = mask;

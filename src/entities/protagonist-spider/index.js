@@ -371,7 +371,22 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   const eyePrimaryMat = track(createObsidianEyeMaterial6L({ isPrimary: true, isLateral: false }));
   const eyeSecondaryMat = track(createObsidianEyeMaterial6L({ isPrimary: false, isLateral: false }));
   const eyeLateralMat = track(createObsidianEyeMaterial6L({ isPrimary: false, isLateral: true }));
-  const eyeRimMat = track(createEyeRimMaterial6L(pal));
+  const eyeRimPrimaryMat = track(
+    createEyeRimMaterial6L(pal, {
+      baseColor: pal.clypeusFrost[2],
+      minFloor: 0.54,
+      maxLum: 0.50,
+      frontClipZ: 0.24
+    })
+  );
+  const eyeRimLateralMat = track(
+    createEyeRimMaterial6L(pal, {
+      baseColor: pal.faceFrost[1],
+      minFloor: 0.40,
+      maxLum: 0.34,
+      frontClipZ: 0.08
+    })
+  );
   const cheliceraMat = track(createEmeraldCheliceraMaterial6L(pal));
 
   // =========================================================================
@@ -405,7 +420,15 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
 
   // 8 Glossy Obsidian Eyes + 1-Pixel Light Plush Eyelid Socket Outlines!
   const eyeGeo = track(new THREE.SphereGeometry(1, 18, 14));
-  function addEye(name, scaleVec, posVec, rotY, rotX, mat, { rimExpand = 0.14, rimRecess = 0.008 } = {}) {
+  function addEye(
+    name,
+    scaleVec,
+    posVec,
+    rotY,
+    rotX,
+    mat,
+    { rimExpand = 0.14, rimRecess = 0.008, rimMat = eyeRimPrimaryMat } = {}
+  ) {
     const holder = new THREE.Group();
     holder.name = name;
     holder.position.set(posVec[0], posVec[1], posVec[2]);
@@ -417,11 +440,11 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
     holder.add(mesh);
 
     if (rimExpand > 0) {
-      const rim = new THREE.Mesh(eyeGeo, eyeRimMat);
+      const rim = new THREE.Mesh(eyeGeo, rimMat);
       rim.scale.set(
         scaleVec[0] * (1.0 + rimExpand),
         scaleVec[1] * (1.0 + rimExpand),
-        scaleVec[2] * 0.88
+        scaleVec[2] * 0.86
       );
       rim.position.set(0, 0, -rimRecess);
       holder.add(rim);
@@ -431,18 +454,38 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   }
 
   // Non-overlapping `o O O o` layout so every eye has its own clean 1px light plush fur separation!
-  addEye('EyeAME_L', [0.067, 0.069, 0.056], [-0.075, 0.024, 0.216], -0.09, 0.02, eyePrimaryMat, { rimExpand: 0.13, rimRecess: 0.009 });
-  addEye('EyeAME_R', [0.067, 0.069, 0.056], [0.075, 0.024, 0.216], 0.09, 0.02, eyePrimaryMat, { rimExpand: 0.13, rimRecess: 0.009 });
+  addEye('EyeAME_L', [0.067, 0.069, 0.056], [-0.075, 0.024, 0.216], -0.09, 0.02, eyePrimaryMat, {
+    rimExpand: 0.13,
+    rimRecess: 0.010,
+    rimMat: eyeRimPrimaryMat
+  });
+  addEye('EyeAME_R', [0.067, 0.069, 0.056], [0.075, 0.024, 0.216], 0.09, 0.02, eyePrimaryMat, {
+    rimExpand: 0.13,
+    rimRecess: 0.010,
+    rimMat: eyeRimPrimaryMat
+  });
 
-  // Pair 2: Flanking ALE eyes clearly separated from AMEs by a crisp light fur bridge
-  addEye('EyeALE_L', [0.034, 0.035, 0.030], [-0.182, 0.036, 0.166], -0.48, 0.0, eyeSecondaryMat, { rimExpand: 0.18, rimRecess: 0.006 });
-  addEye('EyeALE_R', [0.034, 0.035, 0.030], [0.182, 0.036, 0.166], 0.48, 0.0, eyeSecondaryMat, { rimExpand: 0.18, rimRecess: 0.006 });
+  // Pair 2: Flanking ALE eyes use a softer, deeply recessed socket collar so far-side silhouette stays clean
+  addEye('EyeALE_L', [0.034, 0.035, 0.030], [-0.182, 0.036, 0.166], -0.48, 0.0, eyeSecondaryMat, {
+    rimExpand: 0.09,
+    rimRecess: 0.011,
+    rimMat: eyeRimLateralMat
+  });
+  addEye('EyeALE_R', [0.034, 0.035, 0.030], [0.182, 0.036, 0.166], 0.48, 0.0, eyeSecondaryMat, {
+    rimExpand: 0.09,
+    rimRecess: 0.011,
+    rimMat: eyeRimLateralMat
+  });
 
   // (Sub-2px vestigial PME pinheads intentionally omitted per 3x pixel de-noising budget!)
 
-  // Pair 3: Glossy PLE upper-rear temple eyes with 1px light fur socket ring
-  addEye('EyePLE_L', [0.028, 0.028, 0.024], [-0.180, 0.104, 0.026], -1.42, -0.06, eyeLateralMat, { rimExpand: 0.18, rimRecess: 0.005 });
-  addEye('EyePLE_R', [0.028, 0.028, 0.024], [0.180, 0.104, 0.026], 1.42, -0.06, eyeLateralMat, { rimExpand: 0.18, rimRecess: 0.005 });
+  // Pair 3: Glossy PLE upper-rear temple eyes sit directly on light temple fur with zero bulging rim bleed
+  addEye('EyePLE_L', [0.028, 0.028, 0.024], [-0.180, 0.104, 0.026], -1.42, -0.06, eyeLateralMat, {
+    rimExpand: 0
+  });
+  addEye('EyePLE_R', [0.028, 0.028, 0.024], [0.180, 0.104, 0.026], 1.42, -0.06, eyeLateralMat, {
+    rimExpand: 0
+  });
 
   // Quiet Deep-Jade Chelicerae tucked modestly beneath the snowy moustache
   const chelGeo = track(buildCheliceraGeometry6L());
