@@ -1,51 +1,57 @@
 /**
- * Color-calibrated V2 palette for the 6L Hero Jumping Spider ("6L 灰棕翡翠螯幼成体"),
- * calibrated against `spider1-by-gemini1.jpeg` (front) & `spider1-by-gemini2.jpeg` (side)
- * specifically for ACES tone mapping + 4-tier Bayer cel shading (zero chalky white blowout!):
- * - Salt-and-pepper charcoal-ash head with warm cinnamon-tan rings hugging the 4 front eyes
- * - Sunlit warm silver-cream backlit crown tips (carried primarily by outer 3D fur shells)
- * - Rich cocoa-umber velvety abdomen with crisp curved silver-cream basal collar & small dorsal oval
- * - Iridescent emerald-jade chelicerae framed by snowy-tipped curved fuzzy pedipalps
- * - Cozy charcoal-espresso & warm silver-taupe banded legs tapering to dark toes
+ * V3.1 Cute Pass palette for the 6L Hero Jumping Spider ("6L 灰棕翡翠螯幼成体").
+ *
+ * Calibrated for the ~30-40 logical-pixel face budget at `pixelScale: 3`:
+ * - Pure jet-black eyes remain the single darkest anchor on the face.
+ * - Soft warm dove-silver face fur (`faceFrost`) + bright snowy-oat moustache (`clypeusFrost`)
+ *   give strong eye contrast while preserving the authentic 6L ashy-taupe identity (never chalk-white sheep).
+ * - Gentle biscuit-latte outer cheek warmth (`eyeWarmRing`) sits at the same value as `faceFrost`
+ *   under the lateral ALE eyes — zero dark-orange superhero goggles.
+ * - Medium warm-taupe chubby legs (`legFrost`) sit 1.5 steps darker than the face so they never steal focus,
+ *   each segment carrying one clean dark espresso band (`legDark`).
+ * - Chelicerae are quiet deep pine-emerald (`chelicera*`) tucked behind snowy-tipped pedipalp mittens.
  */
 export const SPIDER_6L_PALETTE = {
   id: 'regius-6l',
   label: '6L 灰棕翡翠螯',
 
-  // Sunlit cream-silver crown fuzz (restrained value so ACES never clips to chalk white!)
-  crownCream: ['#6d665a', '#8c8475', '#ada493', '#cbc2ae'],
+  // Sunlit warm oat-cream crown halo (soft backlit top fluff, ACES-safe)
+  crownCream: ['#857d70', '#a39a8b', '#bfb6a5', '#d5ccb9'],
 
-  // Salt-and-pepper charcoal-ash head & brow fur (matches front ref's rich smoky grey!)
-  headAsh: ['#23211e', '#3a3631', '#575149', '#7b7368'],
+  // Medium warm ash-taupe head sides & rear slope
+  headAsh: ['#4a443d', '#635c53', '#7d756a', '#978e81'],
 
-  // Warm cinnamon-amber blush framing the outer/lower edges of the 4 front eyes
-  eyeWarmRing: ['#4c3424', '#6f4d36', '#946a4b', '#b58865'],
+  // Light warm dove-silver face fur framing the black eyes cleanly
+  faceFrost: ['#766f65', '#91897d', '#aba396', '#c2baac'],
 
-  // Soft silver-grey clypeus moustache directly beneath the two giant AMEs
-  clypeusFrost: ['#69645b', '#898378', '#aaa498', '#c8c2b5'],
+  // Subtle warm biscuit-latte outer cheek blush (value-matched to faceFrost so it never forms an orange mask)
+  eyeWarmRing: ['#786350', '#947b64', '#ae937a', '#c4aa90'],
 
-  // Velvety cocoa-umber abdomen fur (side ref!)
-  abdUmber: ['#211b16', '#382e25', '#544538', '#735f4e'],
+  // Bright snowy-oat moustache / muzzle directly beneath the two giant AMEs
+  clypeusFrost: ['#9e978a', '#b8b1a3', '#cfc8b9', '#e2dbcc'],
 
-  // Crisp silver-cream curved basal collar & small dorsal medallion (restrained to stay velvety)
-  abdCream: ['#767065', '#968f82', '#b6afa0', '#d2cbb9'],
+  // Warm cocoa-taupe velvety abdomen
+  abdUmber: ['#362d25', '#4e4237', '#68594b', '#827060'],
 
-  // Fuzzy pedipalps: dark salt-pepper base, warm cinnamon knee spot, snowy-frosty brush tips
-  palpBase: ['#23201e', '#3d3935', '#5e5850', '#837c72'],
-  palpKneeWarm: ['#64442d', '#8c6140', '#b28058'],
-  palpTipFrost: ['#8b857a', '#aea89b', '#cdc7b9', '#e3ddd0'],
+  // Soft creamy-silver front shoulder collar & dorsal oval spot
+  abdCream: ['#857e71', '#a39b8c', '#beb6a6', '#d4ccb9'],
 
-  // Banded fuzzy legs (deep charcoal-espresso cuffs + warm silver-taupe fuzz rings, never stark white)
-  legDark: ['#161413', '#24211f', '#38332f', '#4f4842'],
-  legFrost: ['#5c574f', '#7e786d', '#a29b8e', '#c0b9aa'],
-  legWarmJoint: ['#5c4331', '#7d5d45', '#9e785c'],
-  pawTipColor: '#161413',
+  // Fluffy inward-folded pedipalp mittens: warm taupe base fading into snowy-oat brush tips
+  palpBase: ['#665f56', '#80786d', '#9a9185', '#b0a79a'],
+  palpKneeWarm: ['#7a6d5f', '#948676', '#ad9e8d'],
+  palpTipFrost: ['#9c9588', '#b6afa1', '#cdc6b7', '#e0d9ca'],
 
-  // Iridescent emerald-jade metallic chelicerae (non-emissive jewel reflection, Bloom-safe)
-  cheliceraShadow: '#063018',
-  cheliceraMid: '#158e46',
-  cheliceraHighlight: '#4ad47c',
+  // Medium warm-taupe chubby legs (kept calmer than the face) + clean dark espresso bands
+  legDark: ['#282420', '#39332e', '#4c453e', '#60574f'],
+  legFrost: ['#5e584f', '#766f64', '#8e867a', '#a49c8f'],
+  legWarmJoint: ['#6b5a4b', '#84705e', '#9c8672'],
+  pawTipColor: '#24201d',
 
-  // Fur shell sunlit backlit halo tint (adds warm peach-cream rim to outer fur tips)
-  furTipHalo: '#ddd3be'
+  // Quiet deep pine-emerald chelicerae (small jewel hint tucked behind pedipalps, never neon)
+  cheliceraShadow: '#081a13',
+  cheliceraMid: '#143d2c',
+  cheliceraHighlight: '#276046',
+
+  // Backlit outer fur-tip rim tint
+  furTipHalo: '#dcd2be'
 };
