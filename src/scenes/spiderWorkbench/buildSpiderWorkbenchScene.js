@@ -5,38 +5,46 @@ import { createProtagonistSpider6L, PROTAGONIST_POSES } from '../../entities/pro
 const WORKBENCH_MOODS = {
   studio: {
     label: '标准光',
-    clearColor: '#0e1615',
-    fogColor: '#0e1615',
-    keyColor: '#fff6e8',
-    keyIntensity: 34,
-    rimColor: '#a8d4c0',
-    rimIntensity: 1.05,
-    bounceColor: '#768c80',
-    bounceIntensity: 3.6,
-    hemiSky: '#445d56',
-    hemiGround: '#161e1b',
-    hemiIntensity: 0.48,
-    shadowTint: [0.0020, 0.0042, 0.0048],
-    edgeTint: [1.02, 1.02, 0.88],
-    gradeShadow: [-0.004, 0.004, 0.006],
-    gradeHighlight: [0.008, 0.009, 0.004],
+    clearColor: '#182422',
+    fogColor: '#182422',
+    skirtInner: '#0e1715',
+    keyColor: '#fff7ea',
+    keyIntensity: 32,
+    rimColor: '#ffe3b4',
+    rimIntensity: 1.45,
+    kickerColor: '#ffdcb0',
+    kickerIntensity: 0.65,
+    forestRim: [1.0, 0.91, 0.74],
+    bounceColor: '#8a9688',
+    bounceIntensity: 3.8,
+    hemiSky: '#526c64',
+    hemiGround: '#1c2623',
+    hemiIntensity: 0.56,
+    shadowTint: [0.0022, 0.0044, 0.0048],
+    edgeTint: [1.04, 1.00, 0.84],
+    gradeShadow: [-0.003, 0.004, 0.006],
+    gradeHighlight: [0.010, 0.010, 0.004],
     exposure: 1.04,
     bloomThreshold: 0.76,
-    pedestalTint: '#b8c0b8'
+    pedestalTint: '#b4beb6'
   },
   noon: {
     label: '正午',
-    clearColor: '#08120f',
-    fogColor: '#08120f',
+    clearColor: '#091411',
+    fogColor: '#091411',
+    skirtInner: '#050b09',
     keyColor: '#f6f6e2',
-    keyIntensity: 56,
-    rimColor: '#88bea6',
-    rimIntensity: 0.95,
+    keyIntensity: 38,
+    rimColor: '#eae8c2',
+    rimIntensity: 1.15,
+    kickerColor: '#cbe0c8',
+    kickerIntensity: 0.42,
+    forestRim: [0.96, 0.98, 0.80],
     bounceColor: '#88aa82',
-    bounceIntensity: 4.2,
-    hemiSky: '#214236',
-    hemiGround: '#08110d',
-    hemiIntensity: 0.30,
+    bounceIntensity: 4.0,
+    hemiSky: '#24463a',
+    hemiGround: '#09130f',
+    hemiIntensity: 0.34,
     shadowTint: [0.0014, 0.0040, 0.0044],
     edgeTint: [1.02, 1.02, 0.82],
     gradeShadow: [-0.005, 0.006, 0.009],
@@ -47,17 +55,21 @@ const WORKBENCH_MOODS = {
   },
   dusk: {
     label: '黄昏',
-    clearColor: '#100e0d',
-    fogColor: '#100e0d',
+    clearColor: '#120f0e',
+    fogColor: '#120f0e',
+    skirtInner: '#090707',
     keyColor: '#ffd98a',
-    keyIntensity: 58,
-    rimColor: '#c9a67a',
-    rimIntensity: 0.88,
+    keyIntensity: 40,
+    rimColor: '#ffd28e',
+    rimIntensity: 1.25,
+    kickerColor: '#e8b474',
+    kickerIntensity: 0.46,
+    forestRim: [1.0, 0.82, 0.52],
     bounceColor: '#9c8c68',
-    bounceIntensity: 4.0,
-    hemiSky: '#35312d',
-    hemiGround: '#0d0b0a',
-    hemiIntensity: 0.28,
+    bounceIntensity: 3.9,
+    hemiSky: '#393430',
+    hemiGround: '#0e0c0b',
+    hemiIntensity: 0.32,
     shadowTint: [0.0018, 0.0022, 0.0028],
     edgeTint: [1.12, 1.00, 0.56],
     gradeShadow: [0.000, 0.003, 0.004],
@@ -68,17 +80,21 @@ const WORKBENCH_MOODS = {
   },
   moon: {
     label: '月光',
-    clearColor: '#070e16',
-    fogColor: '#070e16',
+    clearColor: '#081019',
+    fogColor: '#081019',
+    skirtInner: '#040910',
     keyColor: '#b8dcff',
-    keyIntensity: 44,
-    rimColor: '#6ca0c8',
-    rimIntensity: 1.05,
-    bounceColor: '#487696',
-    bounceIntensity: 3.8,
-    hemiSky: '#1a324c',
-    hemiGround: '#050b12',
-    hemiIntensity: 0.30,
+    keyIntensity: 32,
+    rimColor: '#92c6ec',
+    rimIntensity: 1.15,
+    kickerColor: '#6ea4cc',
+    kickerIntensity: 0.40,
+    forestRim: [0.64, 0.84, 1.0],
+    bounceColor: '#4e7c9c',
+    bounceIntensity: 3.6,
+    hemiSky: '#1e3854',
+    hemiGround: '#060c14',
+    hemiIntensity: 0.34,
     shadowTint: [0.0012, 0.0032, 0.0066],
     edgeTint: [0.74, 0.92, 1.16],
     gradeShadow: [-0.006, 0.003, 0.016],
@@ -309,11 +325,17 @@ export function buildSpiderWorkbenchScene({ canvas }) {
   worldScene.add(keySpot);
   worldScene.add(keySpot.target);
 
-  const rimLight = new THREE.DirectionalLight('#98ccb8', 1.15);
-  rimLight.position.set(2.4, 1.8, -2.5);
+  // Primary warm backlit silhouette rim light (brings out the golden sunlit fuzz halo!)
+  const rimLight = new THREE.DirectionalLight('#ffe3b4', 1.45);
+  rimLight.position.set(1.8, 2.5, -2.8);
   worldScene.add(rimLight);
 
-  const fillBounce = new THREE.PointLight('#6f857a', 3.4, 6.5, 1.5);
+  // Subtle back-left warm kicker balances both sides of the plush crown & cheeks
+  const backKicker = new THREE.DirectionalLight('#ffdcb0', 0.65);
+  backKicker.position.set(-2.0, 2.1, -2.6);
+  worldScene.add(backKicker);
+
+  const fillBounce = new THREE.PointLight('#8a9688', 3.8, 6.5, 1.5);
   fillBounce.position.set(1.4, 0.75, 1.6);
   worldScene.add(fillBounce);
 
@@ -347,6 +369,8 @@ export function buildSpiderWorkbenchScene({ canvas }) {
     keySpot.intensity = m.keyIntensity;
     rimLight.color.set(m.rimColor);
     rimLight.intensity = m.rimIntensity;
+    backKicker.color.set(m.kickerColor);
+    backKicker.intensity = m.kickerIntensity;
     fillBounce.color.set(m.bounceColor);
     fillBounce.intensity = m.bounceIntensity;
     ambientHemi.color.set(m.hemiSky);
@@ -354,9 +378,11 @@ export function buildSpiderWorkbenchScene({ canvas }) {
     ambientHemi.intensity = m.hemiIntensity;
     pedestalTopMat.color.set(m.pedestalTint);
 
+    floorSkirtMat.uniforms.uInnerColor.value.set(m.skirtInner);
     floorSkirtMat.uniforms.uOuterColor.value.set(m.clearColor);
     forestUniforms.uFogLowColor.value.set(m.fogColor);
     forestUniforms.uFogHighColor.value.set(m.fogColor);
+    forestUniforms.uRimColor.value.set(...m.forestRim);
     forestUniforms.uShadowTint.value.set(...m.shadowTint);
 
     if (activePipeline) {

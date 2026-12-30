@@ -635,7 +635,7 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   });
 
   // =========================================================================
-  // 4. LIVING POSE & ANIMATION CONTROLLER
+  // 4. LIVING POSE & ANIMATION CONTROLLER (Step 6: Calm, Elastic, Steady-Foot Idle)
   // =========================================================================
   let currentPose = PROTAGONIST_POSES[initialPose] ? initialPose : 'idle';
   const poseBlend = {
@@ -646,10 +646,28 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
     yaw: 0,
     abdPitch: -0.11,
     waveMix: 0,
-    crouchMix: 0
+    crouchMix: 0,
+    squashY: 1.0
+  };
+  // Damped spring velocities give soft plush bounce on pose transitions & curious head tilts
+  const springVel = {
+    bodyY: 0,
+    pitch: 0,
+    roll: 0,
+    yaw: 0,
+    abdPitch: 0,
+    squashY: 0
   };
 
+  function stepSpring(key, target, dt, stiffness = 42.0, damping = 8.4) {
+    const force = (target - poseBlend[key]) * stiffness;
+    springVel[key] = (springVel[key] + force * dt) * Math.exp(-damping * dt);
+    poseBlend[key] += springVel[key] * dt;
+  }
+
   function updateRig(dt, elapsed) {
+    const safeDt = Math.min(0.05, Math.max(0.0001, dt));
+
     let wantY = BASE_BODY_Y;
     let wantZ = 0.035;
     let wantPitch = 0.0;
@@ -658,59 +676,107 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
     let wantAbdPitch = -0.11;
     let wantWave = 0.0;
     let wantCrouch = 0.0;
+    let wantSquashY = 1.0;
 
-    const breath = Math.sin(elapsed * 2.4);
+    // Slow, cozy ~4.4s breathing rhythm with soft inhale-pause-exhale phrasing
+    const breathPhase = elapsed * 1.42;
+    const breath = Math.sin(breathPhase) + 0.16 * Math.sin(breathPhase * 2.0 - 0.65);
 
-    if (currentPose === 'idle') {
-      wantY = BASE_BODY_Y + breath * 0.005;
-      wantPitch = Math.sin(elapsed * 1.1) * 0.022;
-      wantRoll = Math.sin(elapsed * 0.72) * 0.028;
-      wantAbdPitch = -0.11 + breath * 0.025;
-    } else if (currentPose === 'curious') {
-      wantY = BASE_BODY_Y + 0.020 + breath * 0.004;
-      wantPitch = -0.15 + Math.sin(elapsed * 1.6) * 0.022;
-      wantRoll = 0.24 + Math.sin(elapsed * 1.2) * 0.032;
-      wantYaw = 0.07;
-      wantAbdPitch = -0.05 + breath * 0.02;
-    } else if (currentPose === 'wave') {
-      wantY = BASE_BODY_Y + 0.024 + breath * 0.005;
-      wantPitch = -0.13;
-      wantRoll = -0.10 + Math.sin(elapsed * 4.5) * 0.04;
-      wantAbdPitch = -0.16;
-      wantWave = 1.0;
-    } else if (currentPose === 'crouch') {
-      wantY = BASE_BODY_Y - 0.048 + Math.sin(elapsed * 5.0) * 0.003;
-      wantZ = 0.025;
-      wantPitch = 0.13;
-      wantAbdPitch = -0.02;
-      wantCrouch = 1.0;
+    // Periodic curious head-tilt during idle (alternates left/right every ~7s, holding gently)
+    const tiltCycle = (elapsed % 14.0) / 14.0;
+    let idleTilt = 0.0;
+    let idleLookUp = 0.0;
+    if (tiltCycle > 0.18 && tiltCycle < 0.38) {
+      const u = (tiltCycle - 0.18) / 0.20;
+      const bell = Math.sin(u * Math.PI);
+      idleTilt = Math.pow(bell, 0.75) * 0.165;
+      idleLookUp = -Math.pow(bell, 0.75) * 0.055;
+    } else if (tiltCycle > 0.64 && tiltCycle < 0.84) {
+      const u = (tiltCycle - 0.64) / 0.20;
+      const bell = Math.sin(u * Math.PI);
+      idleTilt = -Math.pow(bell, 0.75) * 0.145;
+      idleLookUp = -Math.pow(bell, 0.75) * 0.045;
     }
 
-    const k = 1.0 - Math.exp(-Math.min(0.05, dt) * 8.5);
-    poseBlend.bodyY += (wantY - poseBlend.bodyY) * k;
-    poseBlend.bodyZ += (wantZ - poseBlend.bodyZ) * k;
-    poseBlend.pitch += (wantPitch - poseBlend.pitch) * k;
-    poseBlend.roll += (wantRoll - poseBlend.roll) * k;
-    poseBlend.yaw += (wantYaw - poseBlend.yaw) * k;
-    poseBlend.abdPitch += (wantAbdPitch - poseBlend.abdPitch) * k;
-    poseBlend.waveMix += (wantWave - poseBlend.waveMix) * k;
-    poseBlend.crouchMix += (wantCrouch - poseBlend.crouchMix) * k;
+    if (currentPose === 'idle') {
+      // Ultra-calm vertical body breath keeps all 8 grounded paws rock-steady (zero twitchy legs!)
+      wantY = BASE_BODY_Y + breath * 0.0028;
+      wantPitch = idleLookUp + Math.sin(elapsed * 0.55) * 0.012;
+      wantRoll = idleTilt;
+      wantYaw = idleTilt * 0.22;
+      wantAbdPitch = -0.11 + breath * 0.016;
+      wantSquashY = 1.0 + breath * 0.014;
+    } else if (currentPose === 'curious') {
+      wantY = BASE_BODY_Y + 0.018 + breath * 0.0025;
+      wantPitch = -0.14 + Math.sin(elapsed * 0.95) * 0.016;
+      wantRoll = 0.24 + Math.sin(elapsed * 0.75) * 0.024;
+      wantYaw = 0.08;
+      wantAbdPitch = -0.05 + breath * 0.014;
+      wantSquashY = 1.03 + breath * 0.012;
+    } else if (currentPose === 'wave') {
+      wantY = BASE_BODY_Y + 0.022 + breath * 0.003;
+      wantPitch = -0.12;
+      wantRoll = -0.11 + Math.sin(elapsed * 2.4) * 0.032;
+      wantAbdPitch = -0.15;
+      wantWave = 1.0;
+      wantSquashY = 1.02 + Math.sin(elapsed * 4.2) * 0.012;
+    } else if (currentPose === 'crouch') {
+      wantY = BASE_BODY_Y - 0.044 + breath * 0.002;
+      wantZ = 0.026;
+      wantPitch = 0.12;
+      wantAbdPitch = -0.03;
+      wantCrouch = 1.0;
+      wantSquashY = 0.93 + breath * 0.010;
+    }
+
+    if (dt >= 0.5) {
+      // Snap cleanly on frame-0 initialization
+      poseBlend.bodyY = wantY;
+      poseBlend.bodyZ = wantZ;
+      poseBlend.pitch = wantPitch;
+      poseBlend.roll = wantRoll;
+      poseBlend.yaw = wantYaw;
+      poseBlend.abdPitch = wantAbdPitch;
+      poseBlend.waveMix = wantWave;
+      poseBlend.crouchMix = wantCrouch;
+      poseBlend.squashY = wantSquashY;
+    } else {
+      stepSpring('bodyY', wantY, safeDt, 46.0, 8.6);
+      stepSpring('pitch', wantPitch, safeDt, 34.0, 7.2);
+      stepSpring('roll', wantRoll, safeDt, 32.0, 6.8);
+      stepSpring('yaw', wantYaw, safeDt, 28.0, 7.0);
+      stepSpring('abdPitch', wantAbdPitch, safeDt, 36.0, 7.8);
+      stepSpring('squashY', wantSquashY, safeDt, 48.0, 8.0);
+
+      const k = 1.0 - Math.exp(-safeDt * 6.5);
+      poseBlend.bodyZ += (wantZ - poseBlend.bodyZ) * k;
+      poseBlend.waveMix += (wantWave - poseBlend.waveMix) * k;
+      poseBlend.crouchMix += (wantCrouch - poseBlend.crouchMix) * k;
+    }
 
     bodyRoot.position.set(0, poseBlend.bodyY, poseBlend.bodyZ);
     bodyRoot.rotation.set(poseBlend.pitch, poseBlend.yaw, poseBlend.roll);
 
-    const abdSwell = 1.0 + breath * 0.016;
+    // Subtle volume-preserving plush squash & stretch on the body
+    const sqY = poseBlend.squashY;
+    const sqXZ = 1.0 / Math.sqrt(Math.max(0.85, sqY));
+    carapaceMesh.scale.set(sqXZ, sqY, sqXZ);
+
+    const abdBreath = 1.0 + breath * 0.016;
     abdomenRoot.rotation.x = poseBlend.abdPitch;
-    abdomenMesh.scale.set(abdSwell, 1.0 + breath * 0.012, 1.0 - breath * 0.01);
+    abdomenMesh.scale.set(abdBreath * sqXZ, (1.0 + breath * 0.014) * sqY, 1.0 - breath * 0.008);
 
-    const palpA = Math.sin(elapsed * 3.1) * 0.08 + Math.sin(elapsed * 6.8) * 0.025;
-    const palpB = Math.sin(elapsed * 3.1 + 1.45) * 0.08 + Math.cos(elapsed * 6.2) * 0.025;
-    const curiousLift = currentPose === 'curious' ? -0.14 : 0.0;
-    pedipalpL.rotation.set(palpA + curiousLift, 0, Math.abs(palpA) * 0.25);
-    pedipalpR.rotation.set(palpB + curiousLift, 0, -Math.abs(palpB) * 0.25);
+    // Intermittent, gentle kitten-like pedipalp pats (quiet most of the time, never buzzing!)
+    const patGate = Math.pow(Math.max(0.0, Math.sin(elapsed * 0.58 + 0.6)), 3.0);
+    const palpA = Math.sin(elapsed * 2.15) * 0.032 + Math.sin(elapsed * 3.4) * 0.055 * patGate;
+    const palpB = Math.sin(elapsed * 2.15 + 1.55) * 0.032 + Math.sin(elapsed * 3.4 + 1.3) * 0.055 * patGate;
+    const curiousLift = currentPose === 'curious' ? -0.13 : idleLookUp * 1.1;
+    pedipalpL.rotation.set(palpA + curiousLift, 0, Math.abs(palpA) * 0.22);
+    pedipalpR.rotation.set(palpB + curiousLift, 0, -Math.abs(palpB) * 0.22);
 
-    const gazeX = Math.sin(elapsed * 0.9) * 0.24 + (currentPose === 'curious' ? 0.34 : 0);
-    const gazeY = Math.cos(elapsed * 0.65) * 0.16;
+    // Soft, unhurried gaze drift synced with curious head tilts
+    const gazeX = Math.sin(elapsed * 0.45) * 0.18 + poseBlend.roll * 1.25;
+    const gazeY = Math.cos(elapsed * 0.38) * 0.12 - poseBlend.pitch * 0.65;
     eyePrimaryMat.uniforms.uGazeOffset.value.set(gazeX, gazeY);
     eyeSecondaryMat.uniforms.uGazeOffset.value.set(gazeX * 0.8, gazeY * 0.8);
 
@@ -721,14 +787,14 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
       leg.targetFoot.copy(leg.restFoot);
 
       if (poseBlend.crouchMix > 0.001) {
-        leg.targetFoot.x *= 1.0 + poseBlend.crouchMix * 0.07;
-        leg.targetFoot.z += poseBlend.crouchMix * (leg.spec.pair === 0 ? 0.022 : -0.02);
+        leg.targetFoot.x *= 1.0 + poseBlend.crouchMix * 0.06;
+        leg.targetFoot.z += poseBlend.crouchMix * (leg.spec.pair === 0 ? 0.020 : -0.018);
       }
 
       if (leg.spec.id === 'R1' && poseBlend.waveMix > 0.001) {
         const w = poseBlend.waveMix;
-        const swingX = Math.sin(elapsed * 6.4) * 0.065;
-        const swingY = Math.cos(elapsed * 6.4) * 0.032;
+        const swingX = Math.sin(elapsed * 4.2) * 0.062;
+        const swingY = Math.cos(elapsed * 4.2) * 0.028;
         leg.targetFoot.x = THREE.MathUtils.lerp(leg.targetFoot.x, 0.225 + swingX, w);
         leg.targetFoot.y = THREE.MathUtils.lerp(0.0, 0.265 + swingY, w);
         leg.targetFoot.z = THREE.MathUtils.lerp(leg.targetFoot.z, 0.305, w);
