@@ -738,11 +738,13 @@ export function buildTreeHollowScene({ canvas }) {
   }
 
   function dispose() {
+    activePipeline = null;
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);
     canvas.removeEventListener('pointercancel', onPointerUp);
     canvas.removeEventListener('dblclick', onDoubleClick);
+    skylightSpot.shadow.map?.dispose();
     skylightBeam.dispose();
     canopyCrevice.dispose();
     spiderSilk.dispose();

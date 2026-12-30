@@ -3,8 +3,8 @@ import './style.css';
 
 import { PixelDofPipeline } from './render/pixelDofPipeline.js';
 import { QUALITY_TIERS } from './state/settings.js';
-import { buildTreeHollowScene } from './scenes/treeHollow/buildTreeHollowScene.js';
-import { mountTempLightControls } from './scenes/treeHollow/tempLightControls.js';
+import { SCENE_REGISTRY, resolveInitialSceneId } from './scenes/index.js';
+import { SceneManager } from './scenes/sceneManager.js';
 
 const stageFrame = document.getElementById('stage-frame');
 const loadingCurtain = document.getElementById('loading-curtain');
@@ -15,7 +15,7 @@ function setLoadingState(visible, statusText = '') {
   if (loadingCurtain) loadingCurtain.classList.toggle('is-ready', !visible);
 }
 
-function bootstrapPortraitHollow() {
+function bootstrapGame() {
   const canvas = document.getElementById('forest-canvas');
   let renderer;
   try {
@@ -43,21 +43,10 @@ function bootstrapPortraitHollow() {
     overlayScale: quality.overlayScale
   });
 
-  // Lightweight single-active-scene slot ready for future multi-scene diorama transitions
-  let activeScene = buildTreeHollowScene({ canvas });
-  activeScene.configurePipeline(pipeline);
-
-  // Temporary light emission position/angle controller
-  mountTempLightControls({
-    getLightConfig: () => activeScene.getLightConfig(),
-    setLightConfig: (cfg) => activeScene.setLightConfig(cfg),
-    resetLightConfig: () => activeScene.resetLightConfig(),
-    getShroudEnabled: () => activeScene.getShroudEnabled(),
-    setShroudEnabled: (on) => activeScene.setShroudEnabled(on),
-    getCreviceEnabled: () => activeScene.getCreviceEnabled(),
-    setCreviceEnabled: (on) => activeScene.setCreviceEnabled(on),
-    getSilkEnabled: () => activeScene.getSilkEnabled(),
-    setSilkEnabled: (on) => activeScene.setSilkEnabled(on)
+  const sceneManager = new SceneManager({
+    registry: SCENE_REGISTRY,
+    canvas,
+    pipeline
   });
 
   function handleResize() {
@@ -68,9 +57,7 @@ function bootstrapPortraitHollow() {
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     pipeline.resize(w, h, dpr);
-
-    activeScene.camera.aspect = pipeline.getAspect();
-    activeScene.camera.updateProjectionMatrix();
+    sceneManager.resize(w, h);
   }
 
   const resizeObserver = typeof ResizeObserver !== 'undefined'
@@ -80,11 +67,24 @@ function bootstrapPortraitHollow() {
   window.addEventListener('resize', handleResize);
   handleResize();
 
+  sceneManager.switchTo(resolveInitialSceneId());
+
   if (import.meta.env.DEV) {
-    window.hollowDebug = {
-      scene: activeScene,
+    window.gameDebug = {
+      sceneManager,
       pipeline,
-      setViewAngles: (yaw, pitch) => activeScene.setViewAngles(yaw, pitch)
+      listScenes: () => sceneManager.listScenes(),
+      switchScene: (id) => sceneManager.switchTo(id),
+      get activeScene() {
+        return sceneManager.getActiveScene();
+      }
+    };
+    window.hollowDebug = {
+      get scene() {
+        return sceneManager.getActiveScene();
+      },
+      pipeline,
+      setViewAngles: (yaw, pitch) => sceneManager.getActiveScene()?.setViewAngles?.(yaw, pitch)
     };
   }
 
@@ -104,10 +104,8 @@ function bootstrapPortraitHollow() {
     const dt = Math.min(0.05, clock.getDelta());
     const elapsed = clock.elapsedTime;
 
-    activeScene.update(dt, elapsed);
-    pipeline.render(activeScene.worldScene, activeScene.overlayScene, activeScene.camera, [
-      activeScene.syncOverlayUniforms
-    ]);
+    sceneManager.update(dt, elapsed);
+    sceneManager.render();
 
     if (!firstFramePainted) {
       firstFramePainted = true;
@@ -152,5 +150,5 @@ function bootstrapPortraitHollow() {
 }
 
 requestAnimationFrame(() => {
-  bootstrapPortraitHollow();
+  bootstrapGame();
 });

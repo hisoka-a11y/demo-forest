@@ -1,0 +1,100 @@
+/**
+ * Lightweight single-active-scene lifecycle manager for portrait diorama vignettes.
+ * Keeps GPU memory minimal by tearing down the outgoing scene & its private overlay UI
+ * and resetting shared pipeline overrides before initializing the next scene.
+ */
+export class SceneManager {
+  constructor({ registry, canvas, pipeline }) {
+    this.registry = registry;
+    this.canvas = canvas;
+    this.pipeline = pipeline;
+    this.activeId = null;
+    this.activeScene = null;
+    this.activeOverlayUI = null;
+    this._viewportWidth = 1;
+    this._viewportHeight = 1;
+  }
+
+  listScenes() {
+    return Object.values(this.registry).map(({ id, title }) => ({ id, title }));
+  }
+
+  getActiveSceneId() {
+    return this.activeId;
+  }
+
+  getActiveScene() {
+    return this.activeScene;
+  }
+
+  switchTo(sceneId) {
+    const def = this.registry[sceneId];
+    if (!def) {
+      throw new Error(`[SceneManager] Unknown scene id: "${sceneId}"`);
+    }
+
+    this._teardownActive();
+    this.pipeline.resetSceneOverrides();
+
+    const nextScene = def.create({
+      canvas: this.canvas,
+      pipeline: this.pipeline
+    });
+
+    this.activeId = def.id;
+    this.activeScene = nextScene;
+
+    nextScene.configurePipeline?.(this.pipeline);
+    this._applyViewportToActive();
+
+    if (typeof nextScene.mountOverlayUI === 'function') {
+      this.activeOverlayUI = nextScene.mountOverlayUI() || null;
+    }
+
+    if (typeof document !== 'undefined' && def.title) {
+      document.title = def.title;
+    }
+
+    return nextScene;
+  }
+
+  resize(width, height) {
+    this._viewportWidth = width;
+    this._viewportHeight = height;
+    this._applyViewportToActive();
+  }
+
+  update(dt, elapsed) {
+    this.activeScene?.update?.(dt, elapsed);
+  }
+
+  render() {
+    const scene = this.activeScene;
+    if (!scene) return;
+    const hooks = typeof scene.syncOverlayUniforms === 'function' ? [scene.syncOverlayUniforms] : [];
+    this.pipeline.render(scene.worldScene, scene.overlayScene, scene.camera, hooks);
+  }
+
+  dispose() {
+    this._teardownActive();
+  }
+
+  _applyViewportToActive() {
+    const scene = this.activeScene;
+    if (!scene) return;
+    const aspect = this.pipeline.getAspect();
+    if (scene.camera && 'aspect' in scene.camera) {
+      scene.camera.aspect = aspect;
+      scene.camera.updateProjectionMatrix();
+    }
+    scene.onResize?.(this._viewportWidth, this._viewportHeight, aspect);
+  }
+
+  _teardownActive() {
+    this.activeOverlayUI?.dispose?.();
+    this.activeOverlayUI = null;
+    this.activeScene?.dispose?.();
+    this.activeScene = null;
+    this.activeId = null;
+  }
+}

@@ -77,7 +77,49 @@ export class PixelDofPipeline {
     this.quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.quadGeo = new THREE.PlaneGeometry(2, 2);
 
+    this._defaults = {
+      dofStrength,
+      tiltStrength,
+      bloomStrength,
+      bloomThreshold: this.bloomThreshold,
+      bloomBoost: this.bloomBoost,
+      exposure: this.exposure,
+      clearColor: this.clearColor.clone(),
+      gradeShadow: this.gradeShadow.clone(),
+      gradeHighlight: this.gradeHighlight.clone(),
+      vignetteMin: this.vignetteMin,
+      focusDistance: this.focusDistance,
+      focusRange: this.focusRange,
+      sunDir: this.sunDir.clone(),
+      edgeHighlightTint: this.edgeHighlightTint.clone(),
+      celestialPresence: this.celestialPresence
+    };
+
     this._initPasses();
+  }
+
+  /**
+   * Restores neutral optical/grading/shroud defaults before activating a new scene
+   * so scene-specific overrides (e.g., indoor darkness shroud) never leak across transitions.
+   */
+  resetSceneOverrides() {
+    const d = this._defaults;
+    this.dofStrength = d.dofStrength;
+    this.tiltStrength = d.tiltStrength;
+    this.bloomStrength = d.bloomStrength;
+    this.bloomThreshold = d.bloomThreshold;
+    this.bloomBoost = d.bloomBoost;
+    this.exposure = d.exposure;
+    this.clearColor.copy(d.clearColor);
+    this.gradeShadow.copy(d.gradeShadow);
+    this.gradeHighlight.copy(d.gradeHighlight);
+    this.vignetteMin = d.vignetteMin;
+    this.focusDistance = d.focusDistance;
+    this.focusRange = d.focusRange;
+    this.sunDir.copy(d.sunDir);
+    this.edgeHighlightTint.copy(d.edgeHighlightTint);
+    this.celestialPresence = d.celestialPresence;
+    this.shroud.strength = 0.0;
   }
 
   _createTarget(w, h, { nearest = false, withDepth = false } = {}) {
