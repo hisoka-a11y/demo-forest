@@ -235,6 +235,12 @@ body {
   border-color: #a8dc6c;
 }
 
+.tlc-btn.is-active {
+  background: rgba(182, 232, 126, 0.24);
+  border-color: #c2e678;
+  color: #f4ffe0;
+}
+
 .tlc-footer {
   margin-top: 2px;
   padding-top: 8px;

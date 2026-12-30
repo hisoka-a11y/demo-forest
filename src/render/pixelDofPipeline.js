@@ -78,6 +78,7 @@ export class PixelDofPipeline {
     this.quadGeo = new THREE.PlaneGeometry(2, 2);
 
     this._defaults = {
+      pixelScale,
       dofStrength,
       tiltStrength,
       bloomStrength,
@@ -99,11 +100,25 @@ export class PixelDofPipeline {
   }
 
   /**
+   * Adjusts pixel quantization scale at runtime (used by character workbench to inspect
+   * both in-game 3x chunky pixel silhouettes and 1x raw geometry detail).
+   */
+  setPixelScale(scale) {
+    const next = Math.max(1, Math.round(scale));
+    if (next === this.pixelScale) return;
+    this.pixelScale = next;
+    if (this.width > 1 && this.height > 1) {
+      this.resize(this.width, this.height, this.dpr);
+    }
+  }
+
+  /**
    * Restores neutral optical/grading/shroud defaults before activating a new scene
    * so scene-specific overrides (e.g., indoor darkness shroud) never leak across transitions.
    */
   resetSceneOverrides() {
     const d = this._defaults;
+    this.setPixelScale(d.pixelScale);
     this.dofStrength = d.dofStrength;
     this.tiltStrength = d.tiltStrength;
     this.bloomStrength = d.bloomStrength;

@@ -38,7 +38,8 @@ export class SceneManager {
 
     const nextScene = def.create({
       canvas: this.canvas,
-      pipeline: this.pipeline
+      pipeline: this.pipeline,
+      switchScene: (nextId) => this.switchTo(nextId)
     });
 
     this.activeId = def.id;
