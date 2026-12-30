@@ -1,4 +1,4 @@
-import { WORKBENCH_MOODS, CAMERA_PRESETS } from './buildSpiderWorkbenchScene.js';
+import { WORKBENCH_MOODS, CAMERA_PRESETS, PROTAGONIST_POSES } from './buildSpiderWorkbenchScene.js';
 
 /**
  * Collapsible studio controller owned privately by the Spider Workbench scene.
@@ -11,6 +11,7 @@ export function mountWorkbenchControls({ scene, switchScene }) {
 
   const moodEntries = Object.entries(WORKBENCH_MOODS);
   const presetEntries = Object.entries(CAMERA_PRESETS);
+  const poseEntries = Object.entries(PROTAGONIST_POSES);
   const pixelScales = [
     { scale: 3, label: '实机 3×' },
     { scale: 2, label: '细 2×' },
@@ -42,6 +43,13 @@ export function mountWorkbenchControls({ scene, switchScene }) {
           .join('')}
       </div>
 
+      <div class="tlc-label"><span>动作姿态预览</span></div>
+      <div class="tlc-moods" role="group" aria-label="跳蛛姿态预设">
+        ${poseEntries
+          .map(([key, spec]) => `<button type="button" class="tlc-btn" data-pose="${key}">${spec.label}</button>`)
+          .join('')}
+      </div>
+
       <div class="tlc-label"><span>像素精度模式</span></div>
       <div class="tlc-moods" style="grid-template-columns: repeat(3, minmax(0, 1fr));" role="group" aria-label="像素缩放档位">
         ${pixelScales
@@ -70,6 +78,7 @@ export function mountWorkbenchControls({ scene, switchScene }) {
   const statusEl = host.querySelector('[data-status]');
   const presetBtns = Array.from(host.querySelectorAll('[data-preset]'));
   const moodBtns = Array.from(host.querySelectorAll('[data-mood]'));
+  const poseBtns = Array.from(host.querySelectorAll('[data-pose]'));
   const pixelBtns = Array.from(host.querySelectorAll('[data-pixel]'));
 
   function syncUI() {
@@ -79,6 +88,9 @@ export function mountWorkbenchControls({ scene, switchScene }) {
     }
     for (const btn of moodBtns) {
       btn.classList.toggle('is-active', btn.dataset.mood === s.mood);
+    }
+    for (const btn of poseBtns) {
+      btn.classList.toggle('is-active', btn.dataset.pose === s.pose);
     }
     for (const btn of pixelBtns) {
       btn.classList.toggle('is-active', Number(btn.dataset.pixel) === s.pixelScale);
@@ -93,7 +105,7 @@ export function mountWorkbenchControls({ scene, switchScene }) {
     }
     if (statusEl) {
       statusEl.textContent = s.hasSpiderModel
-        ? `模型已挂载 · 像素 ${s.pixelScale}× · 双击回正`
+        ? `6L 灰棕翡翠螯 · 像素 ${s.pixelScale}× · 双击回正`
         : `空转盘就绪（y=0 · 箭头朝 +Z 正面）· 待接入跳蛛模型`;
     }
   }
@@ -108,6 +120,13 @@ export function mountWorkbenchControls({ scene, switchScene }) {
   for (const btn of moodBtns) {
     btn.addEventListener('click', () => {
       scene.setMood(btn.dataset.mood);
+      syncUI();
+    });
+  }
+
+  for (const btn of poseBtns) {
+    btn.addEventListener('click', () => {
+      scene.setPose?.(btn.dataset.pose);
       syncUI();
     });
   }

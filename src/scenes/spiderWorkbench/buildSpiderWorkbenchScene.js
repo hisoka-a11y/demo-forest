@@ -1,20 +1,21 @@
 import * as THREE from 'three';
 import { createPixelForestMaterial, forestUniforms, setForestHeroPools } from '../../art/forestMaterial.js';
+import { createProtagonistSpider6L, PROTAGONIST_POSES } from '../../entities/protagonist-spider/index.js';
 
 const WORKBENCH_MOODS = {
   studio: {
     label: '标准光',
     clearColor: '#0e1615',
     fogColor: '#0e1615',
-    keyColor: '#fff8ec',
-    keyIntensity: 48,
-    rimColor: '#98ccb8',
-    rimIntensity: 1.15,
-    bounceColor: '#6f857a',
-    bounceIntensity: 3.4,
-    hemiSky: '#3b524c',
-    hemiGround: '#131a18',
-    hemiIntensity: 0.42,
+    keyColor: '#fff6e8',
+    keyIntensity: 34,
+    rimColor: '#a8d4c0',
+    rimIntensity: 1.05,
+    bounceColor: '#768c80',
+    bounceIntensity: 3.6,
+    hemiSky: '#445d56',
+    hemiGround: '#161e1b',
+    hemiIntensity: 0.48,
     shadowTint: [0.0020, 0.0042, 0.0048],
     edgeTint: [1.02, 1.02, 0.88],
     gradeShadow: [-0.004, 0.004, 0.006],
@@ -89,12 +90,12 @@ const WORKBENCH_MOODS = {
 };
 
 const CAMERA_PRESETS = {
-  threeQuarter: { label: '3/4 视角', yaw: 0.58, pitch: 0.36, distance: 2.65, targetY: 0.10 },
-  front: { label: '正面大眼', yaw: 0.0, pitch: 0.14, distance: 1.55, targetY: 0.12 },
-  side: { label: '侧面轮廓', yaw: Math.PI * 0.5, pitch: 0.18, distance: 2.25, targetY: 0.12 },
-  top: { label: '顶部背纹', yaw: 0.0, pitch: 1.32, distance: 2.55, targetY: 0.02 },
-  macroEyes: { label: '微距眼部', yaw: 0.0, pitch: 0.08, distance: 1.05, targetY: 0.13 },
-  ingame: { label: '远景实机', yaw: 0.42, pitch: 0.46, distance: 4.10, targetY: 0.08 }
+  threeQuarter: { label: '3/4 视角', yaw: 0.64, pitch: 0.30, distance: 3.05, targetY: 0.13 },
+  front: { label: '正面大眼', yaw: 0.0, pitch: 0.11, distance: 2.38, targetY: 0.14 },
+  side: { label: '侧面轮廓', yaw: Math.PI * 0.52, pitch: 0.16, distance: 2.85, targetY: 0.14 },
+  top: { label: '顶部背纹', yaw: 0.0, pitch: 1.32, distance: 2.85, targetY: 0.02 },
+  macroEyes: { label: '微距眼部', yaw: 0.0, pitch: 0.07, distance: 1.42, targetY: 0.16 },
+  ingame: { label: '远景实机', yaw: 0.42, pitch: 0.46, distance: 4.30, targetY: 0.08 }
 };
 
 /**
@@ -201,6 +202,11 @@ export function buildSpiderWorkbenchScene({ canvas }) {
   const spiderMount = new THREE.Group();
   spiderMount.name = 'SpiderMount';
   turntableRoot.add(spiderMount);
+
+  // Mount our newly sculpted 6L Hero Jumping Spider onto the turntable center (y = 0, facing +Z)
+  const spider = createProtagonistSpider6L({ scale: 1.0, initialPose: 'idle' });
+  spiderMount.add(spider.group);
+  disposables.push(spider);
 
   const guideTex = createTurntableTexture({ showGuides: true });
   const cleanTex = createTurntableTexture({ showGuides: false });
@@ -454,7 +460,7 @@ export function buildSpiderWorkbenchScene({ canvas }) {
     pipeline.focusRange = 6.0;
     pipeline.dofStrength = 0.0;
     pipeline.tiltStrength = 0.0;
-    pipeline.bloomStrength = 0.42;
+    pipeline.bloomStrength = 0.24;
     pipeline.bloomBoost = 1.0;
     pipeline.vignetteMin = 0.72;
     pipeline.sunDir.copy(keyDir);
@@ -480,6 +486,7 @@ export function buildSpiderWorkbenchScene({ canvas }) {
       activePipeline.focusDistance = currentDistance;
     }
     forestUniforms.uTime.value = elapsed;
+    spider.update(dt, elapsed);
   }
 
   function dispose() {
@@ -505,8 +512,12 @@ export function buildSpiderWorkbenchScene({ canvas }) {
     getState() {
       return {
         ...state,
+        pose: spider.getPose(),
         hasSpiderModel: spiderMount.children.length > 0
       };
+    },
+    setPose(poseId) {
+      return spider.setPose(poseId);
     },
     setMood(mood) {
       if (!WORKBENCH_MOODS[mood]) return state.mood;
@@ -538,4 +549,4 @@ export function buildSpiderWorkbenchScene({ canvas }) {
   };
 }
 
-export { WORKBENCH_MOODS, CAMERA_PRESETS };
+export { WORKBENCH_MOODS, CAMERA_PRESETS, PROTAGONIST_POSES };
