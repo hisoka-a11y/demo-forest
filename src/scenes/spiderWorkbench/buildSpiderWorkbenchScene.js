@@ -107,7 +107,7 @@ const WORKBENCH_MOODS = {
 
 const CAMERA_PRESETS = {
   threeQuarter: { label: '3/4 视角', yaw: 0.64, pitch: 0.30, distance: 3.05, targetY: 0.13 },
-  front: { label: '正面大眼', yaw: 0.0, pitch: 0.11, distance: 2.38, targetY: 0.14 },
+  front: { label: '正面大眼', yaw: 0.0, pitch: 0.11, distance: 2.62, targetY: 0.15 },
   side: { label: '侧面轮廓', yaw: Math.PI * 0.52, pitch: 0.16, distance: 2.85, targetY: 0.14 },
   top: { label: '顶部背纹', yaw: 0.0, pitch: 1.32, distance: 2.85, targetY: 0.02 },
   macroEyes: { label: '微距眼部', yaw: 0.0, pitch: 0.07, distance: 1.42, targetY: 0.16 },

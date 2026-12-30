@@ -17,7 +17,7 @@ import {
 export const PROTAGONIST_POSES = {
   idle: { label: '呼吸待机' },
   curious: { label: '好奇歪头' },
-  wave: { label: '举爪挥手' },
+  wave: { label: '举手' },
   crouch: { label: '蓄力微蹲' }
 };
 
@@ -649,6 +649,15 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
     crouchMix: 0,
     squashY: 1.0
   };
+  const _restUpperDir = new THREE.Vector3();
+  const _restLowerDir = new THREE.Vector3();
+  const _raisedUpperDir = new THREE.Vector3(0.755, 0.455, 0.472).normalize();
+  const _raisedLowerDir = new THREE.Vector3(0.31, 0.93, 0.19).normalize();
+  const _qLiftUpper = new THREE.Quaternion();
+  const _qLiftLower = new THREE.Quaternion();
+  const _qIdentity = new THREE.Quaternion();
+  const _qStep = new THREE.Quaternion();
+  const _curDir = new THREE.Vector3();
   // Damped spring velocities give soft plush bounce on pose transitions & curious head tilts
   const springVel = {
     bodyY: 0,
@@ -714,12 +723,15 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
       wantAbdPitch = -0.05 + breath * 0.014;
       wantSquashY = 1.03 + breath * 0.012;
     } else if (currentPose === 'wave') {
-      wantY = BASE_BODY_Y + 0.022 + breath * 0.003;
-      wantPitch = -0.12;
-      wantRoll = -0.11 + Math.sin(elapsed * 2.4) * 0.032;
-      wantAbdPitch = -0.15;
+      // Authentic real jumping-spider "raise front leg" (Gemini_Generated_Image_a2dc5075.jpeg):
+      // Calm, level, earnest body posture — zero cartoony head swaying or arm wagging!
+      wantY = BASE_BODY_Y + 0.005 + breath * 0.0022;
+      wantPitch = -0.045;
+      wantRoll = -0.03;
+      wantYaw = 0.0;
+      wantAbdPitch = -0.11 + breath * 0.014;
       wantWave = 1.0;
-      wantSquashY = 1.02 + Math.sin(elapsed * 4.2) * 0.012;
+      wantSquashY = 1.0 + breath * 0.010;
     } else if (currentPose === 'crouch') {
       wantY = BASE_BODY_Y - 0.044 + breath * 0.002;
       wantZ = 0.026;
@@ -750,8 +762,16 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
 
       const k = 1.0 - Math.exp(-safeDt * 6.5);
       poseBlend.bodyZ += (wantZ - poseBlend.bodyZ) * k;
-      poseBlend.waveMix += (wantWave - poseBlend.waveMix) * k;
       poseBlend.crouchMix += (wantCrouch - poseBlend.crouchMix) * k;
+
+      // Crisp, monotonic raise (~0.42s) and clean set-down (~0.36s) with zero waving or overshoot
+      const raiseRate = wantWave > poseBlend.waveMix ? 1.0 / 0.42 : 1.0 / 0.36;
+      const step = raiseRate * safeDt;
+      if (poseBlend.waveMix < wantWave) {
+        poseBlend.waveMix = Math.min(wantWave, poseBlend.waveMix + step);
+      } else if (poseBlend.waveMix > wantWave) {
+        poseBlend.waveMix = Math.max(wantWave, poseBlend.waveMix - step);
+      }
     }
 
     bodyRoot.position.set(0, poseBlend.bodyY, poseBlend.bodyZ);
@@ -766,21 +786,27 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
     abdomenRoot.rotation.x = poseBlend.abdPitch;
     abdomenMesh.scale.set(abdBreath * sqXZ, (1.0 + breath * 0.014) * sqY, 1.0 - breath * 0.008);
 
-    // Intermittent, gentle kitten-like pedipalp pats (quiet most of the time, never buzzing!)
-    const patGate = Math.pow(Math.max(0.0, Math.sin(elapsed * 0.58 + 0.6)), 3.0);
-    const palpA = Math.sin(elapsed * 2.15) * 0.032 + Math.sin(elapsed * 3.4) * 0.055 * patGate;
-    const palpB = Math.sin(elapsed * 2.15 + 1.55) * 0.032 + Math.sin(elapsed * 3.4 + 1.3) * 0.055 * patGate;
+    // Intermittent, gentle kitten-like pedipalp pats (quiet & composed while holding raised paw)
+    const patCalm = 1.0 - poseBlend.waveMix * 0.85;
+    const patGate = Math.pow(Math.max(0.0, Math.sin(elapsed * 0.58 + 0.6)), 3.0) * patCalm;
+    const palpA = Math.sin(elapsed * 2.15) * 0.028 * patCalm + Math.sin(elapsed * 3.4) * 0.052 * patGate;
+    const palpB = Math.sin(elapsed * 2.15 + 1.55) * 0.028 * patCalm + Math.sin(elapsed * 3.4 + 1.3) * 0.052 * patGate;
     const curiousLift = currentPose === 'curious' ? -0.13 : idleLookUp * 1.1;
     pedipalpL.rotation.set(palpA + curiousLift, 0, Math.abs(palpA) * 0.22);
     pedipalpR.rotation.set(palpB + curiousLift, 0, -Math.abs(palpB) * 0.22);
 
-    // Soft, unhurried gaze drift synced with curious head tilts
-    const gazeX = Math.sin(elapsed * 0.45) * 0.18 + poseBlend.roll * 1.25;
-    const gazeY = Math.cos(elapsed * 0.38) * 0.12 - poseBlend.pitch * 0.65;
+    // Soft, unhurried gaze drift (holds steady & earnest toward viewer when raising paw)
+    const gazeDrift = 1.0 - poseBlend.waveMix * 0.85;
+    const gazeX = Math.sin(elapsed * 0.45) * 0.18 * gazeDrift + poseBlend.roll * 1.25;
+    const gazeY = Math.cos(elapsed * 0.38) * 0.12 * gazeDrift - poseBlend.pitch * 0.65;
     eyePrimaryMat.uniforms.uGazeOffset.value.set(gazeX, gazeY);
     eyeSecondaryMat.uniforms.uGazeOffset.value.set(gazeX * 0.8, gazeY * 0.8);
 
     bodyRoot.updateMatrix();
+
+    // Smooth cubic ease for clean lift & clean set-down (holds completely still at w = 1)
+    const wRaw = poseBlend.waveMix;
+    const wEase = wRaw * wRaw * (3.0 - 2.0 * wRaw);
 
     for (const leg of legs) {
       leg.hipWorld.copy(leg.hipLocal).applyMatrix4(bodyRoot.matrix);
@@ -791,20 +817,27 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
         leg.targetFoot.z += poseBlend.crouchMix * (leg.spec.pair === 0 ? 0.020 : -0.018);
       }
 
-      if (leg.spec.id === 'R1' && poseBlend.waveMix > 0.001) {
-        const w = poseBlend.waveMix;
-        const swingX = Math.sin(elapsed * 4.2) * 0.062;
-        const swingY = Math.cos(elapsed * 4.2) * 0.028;
-        leg.targetFoot.x = THREE.MathUtils.lerp(leg.targetFoot.x, 0.225 + swingX, w);
-        leg.targetFoot.y = THREE.MathUtils.lerp(0.0, 0.265 + swingY, w);
-        leg.targetFoot.z = THREE.MathUtils.lerp(leg.targetFoot.z, 0.305, w);
-      }
-
-      // Lift the foot target so the rounded paw bean rests flush on y = 0
-      const footYOffset = leg.spec.id === 'R1' && poseBlend.waveMix > 0.05 ? 0.0 : leg.pawR * 0.85;
-      leg.targetFoot.y += footYOffset;
-
+      // Compute grounded resting pose first (all grounded bean paws rest flush on y = 0)
+      leg.targetFoot.y += leg.pawR * 0.85;
       solveLegIK(leg.hipWorld, leg.targetFoot, leg.spec.l1, leg.spec.l2, leg.bendDir, leg.kneePos);
+
+      if (leg.spec.id === 'R1' && wEase > 0.001) {
+        // Zero-singularity spherical FK blend from grounded stance to raised salute:
+        // avoids 2-bone IK pole-vector flip mid-lift so the forearm swings cleanly forward-and-up
+        // in one continuous, twitch-free arc, holds rock-steady still, and lowers straight back down!
+        _restUpperDir.subVectors(leg.kneePos, leg.hipWorld).normalize();
+        _restLowerDir.subVectors(leg.targetFoot, leg.kneePos).normalize();
+
+        _qLiftUpper.setFromUnitVectors(_restUpperDir, _raisedUpperDir);
+        _qStep.copy(_qIdentity).slerp(_qLiftUpper, wEase);
+        _curDir.copy(_restUpperDir).applyQuaternion(_qStep);
+        leg.kneePos.copy(leg.hipWorld).addScaledVector(_curDir, leg.spec.l1);
+
+        _qLiftLower.setFromUnitVectors(_restLowerDir, _raisedLowerDir);
+        _qStep.copy(_qIdentity).slerp(_qLiftLower, wEase);
+        _curDir.copy(_restLowerDir).applyQuaternion(_qStep);
+        leg.targetFoot.copy(leg.kneePos).addScaledVector(_curDir, leg.spec.l2);
+      }
 
       orientSegmentMesh(leg.upperMesh, leg.hipWorld, leg.kneePos);
       orientSegmentMesh(leg.lowerMesh, leg.kneePos, leg.targetFoot);
