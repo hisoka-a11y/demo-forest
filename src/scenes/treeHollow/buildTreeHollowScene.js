@@ -25,13 +25,13 @@ const LIGHT_MOODS = {
     beamEdge: '#5c9aa6',
     beamIntensity: 1.08,
     spotColor: '#f6e2ca',
-    spotIntensity: 54,
+    spotIntensity: 56,
     hotspotColor: '#ffebd0',
-    hotspotIntensity: 52,
+    hotspotIntensity: 58,
     bounceColor: '#86baa6',
     bounceIntensity: 7.6,
     stageBounceColor: '#7ea4a4',
-    stageBounceIntensity: 11.4,
+    stageBounceIntensity: 9.2,
     hemiSky: '#1e4248',
     hemiGround: '#040a0c',
     hemiIntensity: 0.13,
@@ -43,8 +43,9 @@ const LIGHT_MOODS = {
     gradeShadow: [-0.006, 0.009, 0.016],
     gradeHighlight: [0.018, 0.011, 0.002],
     floorTint: '#b8bcb6',
-    mossTint: '#92aba0',
-    barkTint: '#aeb4b2',
+    mossTint: '#96b2a6',
+    barkTint: '#acb2b0',
+    rootTint: '#8a9292',
     leafTint: '#8a887c',
     exposure: 1.05,
     bloomThreshold: 0.66,
@@ -63,14 +64,14 @@ const LIGHT_MOODS = {
     beamEdge: '#86bda8',
     beamIntensity: 1.08,
     spotColor: '#f4f4e0',
-    spotIntensity: 58,
+    spotIntensity: 60,
     hotspotColor: '#fffbe4',
-    hotspotIntensity: 62,
+    hotspotIntensity: 68,
     bounceColor: '#98be86',
     bounceIntensity: 8.4,
-    // Daytime canopy-filtered sage-neutral fill (neutralizes bark's warm orange overshoot so noon never reads as campfire)
+    // Daytime canopy-filtered sage-neutral fill (calmed so climbable rear bark never upstages the midground hero)
     stageBounceColor: '#92ae98',
-    stageBounceIntensity: 12.2,
+    stageBounceIntensity: 10.6,
     hemiSky: '#163027',
     hemiGround: '#040907',
     hemiIntensity: 0.115,
@@ -82,8 +83,9 @@ const LIGHT_MOODS = {
     gradeShadow: [-0.005, 0.006, 0.009],
     gradeHighlight: [0.011, 0.012, 0.003],
     floorTint: '#beb8aa',
-    mossTint: '#9eae92',
-    barkTint: '#a6b2a4',
+    mossTint: '#a6ba96',
+    barkTint: '#a4b0a2',
+    rootTint: '#848e84',
     leafTint: '#948a76',
     exposure: 1.06,
     bloomThreshold: 0.68,
@@ -102,14 +104,14 @@ const LIGHT_MOODS = {
     beamEdge: '#8c7b64',
     beamIntensity: 1.15,
     spotColor: '#f5ce7c',
-    spotIntensity: 58,
+    spotIntensity: 60,
     hotspotColor: '#ffe59c',
-    hotspotIntensity: 66,
+    hotspotIntensity: 72,
     bounceColor: '#bda35c',
     bounceIntensity: 7.8,
     // Warm ochre-olive bounce paired with smoky ash-umber shadows gives evening golden wood without plum/burgundy shift
     stageBounceColor: '#a29a7c',
-    stageBounceIntensity: 11.4,
+    stageBounceIntensity: 9.2,
     hemiSky: '#252628',
     hemiGround: '#070606',
     hemiIntensity: 0.12,
@@ -121,8 +123,9 @@ const LIGHT_MOODS = {
     gradeShadow: [0.000, 0.003, 0.004],
     gradeHighlight: [0.019, 0.015, -0.010],
     floorTint: '#b8b098',
-    mossTint: '#a4a47e',
-    barkTint: '#a29f8a',
+    mossTint: '#aaac84',
+    barkTint: '#a09c88',
+    rootTint: '#827c6c',
     leafTint: '#96886c',
     exposure: 1.07,
     bloomThreshold: 0.64,
@@ -141,13 +144,13 @@ const LIGHT_MOODS = {
     beamEdge: '#3d6f8e',
     beamIntensity: 1.02,
     spotColor: '#9ac6ee',
-    spotIntensity: 50,
+    spotIntensity: 52,
     hotspotColor: '#dff0ff',
-    hotspotIntensity: 54,
+    hotspotIntensity: 60,
     bounceColor: '#4e88a2',
     bounceIntensity: 7.2,
     stageBounceColor: '#6694b4',
-    stageBounceIntensity: 12.6,
+    stageBounceIntensity: 10.2,
     hemiSky: '#12263c',
     hemiGround: '#02060b',
     hemiIntensity: 0.12,
@@ -159,8 +162,9 @@ const LIGHT_MOODS = {
     gradeShadow: [-0.006, 0.003, 0.016],
     gradeHighlight: [-0.004, 0.008, 0.022],
     floorTint: '#9eb0be',
-    mossTint: '#7e9da0',
-    barkTint: '#a2b2c0',
+    mossTint: '#84a6aa',
+    barkTint: '#a0b0be',
+    rootTint: '#7e8fa0',
     leafTint: '#64727e',
     exposure: 1.07,
     bloomThreshold: 0.60,
@@ -203,13 +207,14 @@ export function buildTreeHollowScene({ canvas }) {
     .subVectors(HOLLOW_LAYOUT.skylightOrigin, HOLLOW_LAYOUT.poolCenter)
     .normalize();
 
-  // Align fog tint directly with clearColor (#030706) so outer edges dissolve invisibly into darkness
+  // Calibrate depth-fog onset right behind the midground hero clearing (dist ~10.8) so foreground
+  // roots & spider stay 100% crisp while the rear bark wall (dist ~12.7-13.4) recedes subtly into mist
   forestUniforms.uSunDir.value.copy(beamDir);
   forestUniforms.uFogLowColor.value.set('#030706');
   forestUniforms.uFogHighColor.value.set('#030706');
   forestUniforms.uFogSunColor.value.set('#0b1512');
-  forestUniforms.uFogNear.value = 13.0;
-  forestUniforms.uFogFar.value = 26.0;
+  forestUniforms.uFogNear.value = 11.75;
+  forestUniforms.uFogFar.value = 19.2;
   forestUniforms.uRimColor.value.set(1.0, 0.94, 0.62);
   forestUniforms.uShadowTint.value.set(0.0012, 0.0030, 0.0034);
   forestUniforms.uCelestialPresence.value = 1.0;
@@ -219,7 +224,7 @@ export function buildTreeHollowScene({ canvas }) {
     { x: HOLLOW_LAYOUT.poolCenter.x, z: HOLLOW_LAYOUT.poolCenter.z, falloff: 0.42, gain: 1.0 }
   ]);
 
-  // 1. Textures & HD-2D Pixel Materials
+  // 1. Textures & HD-2D Pixel Materials (separated across Foreground / Midground / Background depth planes)
   const textures = createHollowTextures();
   disposables.push(textures.alcoveBark, textures.hollowHumus, textures.hollowMoss, textures.dryLeaf);
 
@@ -230,7 +235,7 @@ export function buildTreeHollowScene({ canvas }) {
     dappleStrength: 0.06,
     celSteps: 4.0,
     rimStrength: 0.0,
-    fogScale: 0.40
+    fogScale: 0.28
   });
   disposables.push(floorMat);
 
@@ -242,20 +247,34 @@ export function buildTreeHollowScene({ canvas }) {
     dappleStrength: 0.10,
     celSteps: 4.0,
     rimStrength: 0.0,
-    fogScale: 0.40
+    fogScale: 0.25
   });
   disposables.push(mossMat);
 
+  // Rear climbable bark wall: preserves authentic carved ancient-timber texture with gentle depth recession
   const alcoveBarkMat = createPixelForestMaterial({
     map: textures.alcoveBark,
-    color: '#cbb49b',
+    color: '#a4b0a2',
     vertexColors: true,
     dappleStrength: 0.0,
     celSteps: 4.0,
     rimStrength: 0.0,
-    fogScale: 0.42
+    fogScale: 0.44
   });
   disposables.push(alcoveBarkMat);
+
+  // Foreground framing roots: shares the exact same carved ancient-bark texture (preserving gnarly wood
+  // craft) while sitting ~20% deeper in shadow value so flanking roots frame the clearing with clear depth
+  const foregroundRootMat = createPixelForestMaterial({
+    map: textures.alcoveBark,
+    color: '#848e84',
+    vertexColors: true,
+    dappleStrength: 0.0,
+    celSteps: 4.0,
+    rimStrength: 0.0,
+    fogScale: 0.14
+  });
+  disposables.push(foregroundRootMat);
 
   const dryLeafMat = createPixelForestMaterial({
     map: textures.dryLeaf,
@@ -336,17 +355,17 @@ export function buildTreeHollowScene({ canvas }) {
   });
   disposables.push(leftHeroRootGeo, rightAlcoveRootGeo, rightLowSpurGeo);
 
-  const leftHeroRootMesh = new THREE.Mesh(leftHeroRootGeo, alcoveBarkMat);
+  const leftHeroRootMesh = new THREE.Mesh(leftHeroRootGeo, foregroundRootMat);
   leftHeroRootMesh.castShadow = true;
   leftHeroRootMesh.receiveShadow = true;
   worldScene.add(leftHeroRootMesh);
 
-  const rightAlcoveRootMesh = new THREE.Mesh(rightAlcoveRootGeo, alcoveBarkMat);
+  const rightAlcoveRootMesh = new THREE.Mesh(rightAlcoveRootGeo, foregroundRootMat);
   rightAlcoveRootMesh.castShadow = true;
   rightAlcoveRootMesh.receiveShadow = true;
   worldScene.add(rightAlcoveRootMesh);
 
-  const rightLowSpurMesh = new THREE.Mesh(rightLowSpurGeo, alcoveBarkMat);
+  const rightLowSpurMesh = new THREE.Mesh(rightLowSpurGeo, foregroundRootMat);
   rightLowSpurMesh.castShadow = true;
   rightLowSpurMesh.receiveShadow = true;
   worldScene.add(rightLowSpurMesh);
@@ -354,7 +373,7 @@ export function buildTreeHollowScene({ canvas }) {
   // Asymmetric foreground creeping root toe anchors the lower threshold border with a subtle wood-grain crest
   const foregroundRootGeo = createForegroundThresholdRootGeometry();
   disposables.push(foregroundRootGeo);
-  const foregroundRootMesh = new THREE.Mesh(foregroundRootGeo, alcoveBarkMat);
+  const foregroundRootMesh = new THREE.Mesh(foregroundRootGeo, foregroundRootMat);
   foregroundRootMesh.castShadow = false;
   foregroundRootMesh.receiveShadow = true;
   worldScene.add(foregroundRootMesh);
@@ -507,6 +526,7 @@ export function buildTreeHollowScene({ canvas }) {
     floorMat.color.set(m.floorTint);
     mossMat.color.set(m.mossTint);
     alcoveBarkMat.color.set(m.barkTint);
+    foregroundRootMat.color.set(m.rootTint);
     dryLeafMat.color.set(m.leafTint);
 
     forestUniforms.uFogLowColor.value.set(m.clearColor);

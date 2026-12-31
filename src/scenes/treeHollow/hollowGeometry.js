@@ -367,17 +367,18 @@ export function createAlcoveBackWallGeometry() {
       uvs[uvPtr] = u * 1.0;
       uvs[uvPtr + 1] = v * 1.0;
 
-      // Upper 35% fades cleanly into quiet sanctuary darkness; softer crevice contrast keeps slabs calm
+      // Upper 35% fades cleanly into quiet sanctuary darkness while keeping the ancient wood plates
+      // deeply carved and tactile; gentle upper taper prevents rear bark from overpowering the clearing.
       const ridgeCrest = smoothstep(-0.34, 0.38, radialOffset + rootToeAdvance * 0.38);
       const heightWarp = (fbm2D(x * 0.75 + 5.2, y * 0.38 + 1.4, 2) - 0.5) * 1.10;
-      const heightVisibility = 1.0 - smoothstep(1.28, 3.45, y + heightWarp * 0.78);
+      const heightVisibility = 1.0 - smoothstep(1.16, 3.30, y + heightWarp * 0.74);
       const sideFade = 1.0 - smoothstep(0.35 * Math.PI, 0.55 * Math.PI, Math.abs(theta));
 
-      const distToStage = Math.hypot((x - pool.x) * 0.65, (y - 1.05) * 0.68, (z - (pool.z - 0.55)) * 0.62);
-      const bounceReach = Math.exp(-distToStage * distToStage * 0.062);
+      const distToStage = Math.hypot((x - pool.x) * 0.65, (y - 1.00) * 0.68, (z - (pool.z - 0.55)) * 0.62);
+      const bounceReach = Math.exp(-distToStage * distToStage * 0.065);
 
-      const creviceShade = 0.48 + ridgeCrest * 0.52;
-      const shade = Math.max(0.0, Math.min(0.92, bounceReach * heightVisibility * sideFade * creviceShade * 1.18));
+      const creviceShade = 0.50 + ridgeCrest * 0.50;
+      const shade = Math.max(0.0, Math.min(0.86, bounceReach * heightVisibility * sideFade * creviceShade * 1.04));
 
       colors[ptr] = shade * (0.95 + ridgeCrest * 0.10);
       colors[ptr + 1] = shade * (0.95 + ridgeCrest * 0.03);
@@ -436,10 +437,10 @@ export function createGnarledRootFlareGeometry({
   }
 
   const avgRadius = radii.reduce((acc, r) => acc + r, 0) / radii.length;
-  // Target ~0.34 texture repeats/m on both axes so flanking roots share 1:1 square pixel-cluster
-  // density with the rear alcove wall (~0.28/m, slightly further from camera) and humus floor.
-  const uWrapSpan = Math.max(0.11, 2 * Math.PI * avgRadius * (0.34 / 2.8));
-  const vPerMeter = 0.34 / 2.3;
+  // Target ~0.35 texture repeats/m on both axes so flanking roots share 1:1 square ancient-bark
+  // granularity with the rear alcove wall (2.95 / 2.45) and humus floor.
+  const uWrapSpan = Math.max(0.11, 2 * Math.PI * avgRadius * (0.35 / 2.95));
+  const vPerMeter = 0.35 / 2.45;
 
   const vertCount = (tubularSegments + 1) * (radialSegments + 1);
   const positions = new Float32Array(vertCount * 3);
@@ -508,20 +509,23 @@ export function createGnarledRootFlareGeometry({
       uvs[uvPtr] = v * uWrapSpan;
       uvs[uvPtr + 1] = t * (curveLen * vPerMeter);
 
-      // Keep top negative space dark while lifting upward-facing horizontal knees & pool-facing flanks
-      const heightFade = 1.0 - smoothstep(1.20, 3.25, y);
-      toPool.set(pool.x - x, pool.y + 0.30 - y, pool.z - z).normalize();
+      // Keep outer camera-facing flanks slightly deeper as a dark woody depth frame, while preserving
+      // rich, unmistakable gnarled ancient-bark grain along the inner clearing-facing ribs & root knees.
+      const heightFade = 1.0 - smoothstep(1.15, 3.18, y);
+      toPool.set(pool.x - x, pool.y + 0.32 - y, pool.z - z).normalize();
       const facingPool = Math.max(0, radial.dot(toPool));
-      const topFacing = smoothstep(0.18, 0.92, radial.y);
+      const topFacing = smoothstep(0.22, 0.92, radial.y);
       const distToStage = Math.hypot((x - pool.x) * 0.65, (y - 0.85) * 0.72, (z - (pool.z - 0.35)) * 0.65);
-      const bounceReach = Math.exp(-distToStage * distToStage * 0.068);
+      const bounceReach = Math.exp(-distToStage * distToStage * 0.070);
 
-      const litFactor = 0.24 + Math.pow(facingPool, 0.82) * 0.68 + topFacing * 0.56;
-      const shade = Math.max(0.0, Math.min(0.98, bounceReach * heightFade * buriedFade * litFactor * lightBias));
+      const innerKiss = Math.pow(facingPool, 1.35) * 0.72 + Math.pow(topFacing, 1.25) * 0.48;
+      const litFactor = 0.19 + innerKiss;
+      const shade = Math.max(0.0, Math.min(0.94, bounceReach * heightFade * buriedFade * litFactor * lightBias));
 
-      colors[ptr] = shade * (1.02 + topFacing * 0.08);
-      colors[ptr + 1] = shade * (0.96 + topFacing * 0.03);
-      colors[ptr + 2] = shade * (0.88 - topFacing * 0.06);
+      const rimWarm = Math.min(1.0, innerKiss * 1.10);
+      colors[ptr] = shade * THREE.MathUtils.lerp(0.94, 1.08, rimWarm);
+      colors[ptr + 1] = shade * THREE.MathUtils.lerp(0.94, 0.99, rimWarm);
+      colors[ptr + 2] = shade * THREE.MathUtils.lerp(0.98, 0.86, rimWarm);
 
       ptr += 3;
       uvPtr += 2;

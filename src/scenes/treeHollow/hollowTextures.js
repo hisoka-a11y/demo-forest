@@ -2,10 +2,10 @@ import { fbm2D, ridged2D, noise2D } from '../../utils/noise.js';
 import { makePixelCanvas, toPixelTexture, createPaletteMapper } from '../../art/pixelCanvas.js';
 
 /**
- * Tileable ancient root-bark backdrop texture for the shadowed rear alcove.
- * Uses a broad, low-frequency 4D-torus heightfield quantized to 2px pixel clusters and
- * shaded by directional 2px slope bevels (no 1px column-stripe bevels) so illuminated
- * sections read as calm painterly bark slabs rather than dense vertical pinstripes.
+ * Tileable ancient root-bark backdrop texture for the shadowed rear alcove & flanking roots.
+ * Preserves the signature ridged2D twisting wood-fiber plates and wide (±2px) chiseled slope
+ * bevels that read unmistakably as carved ancient tree bark, rendered at clean 1px texel edges
+ * (no blocky 2x staircase Mixels) with only a restrained top-peak trim so it never upstages the hero.
  */
 function generateAlcoveBarkTexture() {
   const w = 128;
@@ -14,13 +14,15 @@ function generateAlcoveBarkTexture() {
   const img = ctx.createImageData(w, h);
   const data = img.data;
 
+  // Keeps the deep bark crevices (#181012) and rich timber ramp intact while gently curbing only
+  // the brightest yellow-ochre peak (#b5794c -> #a36c43) so ancient bark reads crisp, never loud.
   const barkPalette = createPaletteMapper([
     '#181012',
     '#2c1c17',
     '#462c1e',
-    '#684129',
-    '#8f5b38',
-    '#b5794c'
+    '#664028',
+    '#865635',
+    '#a36c43'
   ]);
   const creviceMossPalette = createPaletteMapper(['#102118', '#1c3823', '#2b4f28']);
 
@@ -28,18 +30,16 @@ function generateAlcoveBarkTexture() {
   const mossField = new Float32Array(w * h);
 
   for (let y = 0; y < h; y++) {
-    const qy = (y & ~1) + 0.5;
-    const v = qy / h;
+    const v = (y + 0.5) / h;
     const bx = Math.cos(v * Math.PI * 2);
     const by = Math.sin(v * Math.PI * 2);
 
     for (let x = 0; x < w; x++) {
-      const qx = (x & ~1) + 0.5;
-      const u = qx / w;
+      const u = (x + 0.5) / w;
       const ax = Math.cos(u * Math.PI * 2);
       const ay = Math.sin(u * Math.PI * 2);
 
-      // Broad domain-warped ancient wood plates broken gently by horizontal bark knuckles
+      // Signature domain-warped ridged ancient wood plates broken gently by horizontal bark knuckles
       const wx = fbm2D(ax * 1.2 + 2.4, ay * 1.2 + bx * 0.7 + 4.3, 3) * 0.42;
       const plate = ridged2D(
         ax * 1.9 + wx * 1.8 + 5.8,
@@ -55,6 +55,7 @@ function generateAlcoveBarkTexture() {
     }
   }
 
+  // Keep wide ±2px directional wood-chisel bevels (halving to ±1px flattens bark ridges into mud!)
   for (let y = 0; y < h; y++) {
     const yUp = (y - 2 + h) % h;
     const yDn = (y + 2) % h;
@@ -82,7 +83,7 @@ function generateAlcoveBarkTexture() {
   }
 
   ctx.putImageData(img, 0, 0);
-  return toPixelTexture(canvas, { repeatX: 2.8, repeatY: 2.3, mipmap: true });
+  return toPixelTexture(canvas, { repeatX: 2.95, repeatY: 2.45, mipmap: true });
 }
 
 /**
@@ -118,14 +119,12 @@ function generateHollowHumusTexture() {
   const mulchField = new Float32Array(w * h);
 
   for (let y = 0; y < h; y++) {
-    const qy = (y & ~1) + 0.5;
-    const v = qy / h;
+    const v = (y + 0.5) / h;
     const bx = Math.cos(v * Math.PI * 2);
     const by = Math.sin(v * Math.PI * 2);
 
     for (let x = 0; x < w; x++) {
-      const qx = (x & ~1) + 0.5;
-      const u = qx / w;
+      const u = (x + 0.5) / w;
       const ax = Math.cos(u * Math.PI * 2);
       const ay = Math.sin(u * Math.PI * 2);
 
@@ -178,23 +177,21 @@ function generateHollowMossTexture() {
   const data = img.data;
 
   const palette = createPaletteMapper([
-    '#091410',
-    '#112319',
-    '#1c3420',
-    '#2b4826',
-    '#3f5f2d',
-    '#5a7b38'
+    '#0a1712',
+    '#12281c',
+    '#1e3d24',
+    '#2f562b',
+    '#477032',
+    '#66903f'
   ]);
 
   const heightField = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
-    const qy = (y & ~1) + 0.5;
-    const v = qy / h;
+    const v = (y + 0.5) / h;
     const bx = Math.cos(v * Math.PI * 2);
     const by = Math.sin(v * Math.PI * 2);
     for (let x = 0; x < w; x++) {
-      const qx = (x & ~1) + 0.5;
-      const u = qx / w;
+      const u = (x + 0.5) / w;
       const ax = Math.cos(u * Math.PI * 2);
       const ay = Math.sin(u * Math.PI * 2);
 
