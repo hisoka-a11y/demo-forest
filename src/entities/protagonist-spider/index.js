@@ -637,9 +637,19 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   });
 
   // =========================================================================
-  // 4. LIVING POSE & ANIMATION CONTROLLER (Step 6: Calm, Elastic, Steady-Foot Idle)
+  // 4. LIVING POSE & LOCOMOTION CONTROLLER (Calm Idle + Tetrapod Scurry + Coiled Jump)
   // =========================================================================
   let currentPose = PROTAGONIST_POSES[initialPose] ? initialPose : 'idle';
+  const locomotion = {
+    mode: 'idle', // 'idle' | 'walk' | 'charge' | 'airborne' | 'land'
+    speed: 0,
+    turnHint: 0,
+    chargePitch: 0,
+    airProgress: 0,
+    walkPhase: 0,
+    walkAmp: 0,
+    airAmp: 0
+  };
   const poseBlend = {
     bodyY: BASE_BODY_Y,
     bodyZ: 0.035,
@@ -649,7 +659,8 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
     abdPitch: -0.11,
     waveMix: 0,
     crouchMix: 0,
-    squashY: 1.0
+    squashY: 1.0,
+    stretchZ: 1.0
   };
   const _restUpperDir = new THREE.Vector3();
   const _restLowerDir = new THREE.Vector3();
@@ -660,14 +671,16 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   const _qIdentity = new THREE.Quaternion();
   const _qStep = new THREE.Quaternion();
   const _curDir = new THREE.Vector3();
-  // Damped spring velocities give soft plush bounce on pose transitions & curious head tilts
+  const _tmpBend = new THREE.Vector3();
+  // Damped spring velocities give soft plush bounce on pose transitions, curious tilts, & landings
   const springVel = {
     bodyY: 0,
     pitch: 0,
     roll: 0,
     yaw: 0,
     abdPitch: 0,
-    squashY: 0
+    squashY: 0,
+    stretchZ: 0
   };
 
   function stepSpring(key, target, dt, stiffness = 42.0, damping = 8.4) {
@@ -679,6 +692,26 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
   function updateRig(dt, elapsed) {
     const safeDt = Math.min(0.05, Math.max(0.0001, dt));
 
+    const locoMode = locomotion.mode;
+    const isMovingLoco = locoMode !== 'idle';
+    const wantWalkAmp = locoMode === 'walk' ? THREE.MathUtils.clamp(locomotion.speed, 0, 1.2) : 0;
+    const wantAirAmp = locoMode === 'airborne' ? 1.0 : 0.0;
+
+    if (dt >= 0.5) {
+      locomotion.walkAmp = wantWalkAmp;
+      locomotion.airAmp = wantAirAmp;
+    } else {
+      const wk = 1.0 - Math.exp(-safeDt * 14.0);
+      locomotion.walkAmp += (wantWalkAmp - locomotion.walkAmp) * wk;
+      // Snappy entry/exit on airAmp so fast ~0.22s hydraulic leaps hit full extension immediately
+      const airRate = wantAirAmp > locomotion.airAmp ? 42.0 : 28.0;
+      const ak = 1.0 - Math.exp(-safeDt * airRate);
+      locomotion.airAmp += (wantAirAmp - locomotion.airAmp) * ak;
+      if (locomotion.walkAmp > 0.01) {
+        locomotion.walkPhase += safeDt * (9.5 + locomotion.walkAmp * 11.5);
+      }
+    }
+
     let wantY = BASE_BODY_Y;
     let wantZ = 0.035;
     let wantPitch = 0.0;
@@ -688,6 +721,7 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
     let wantWave = 0.0;
     let wantCrouch = 0.0;
     let wantSquashY = 1.0;
+    let wantStretchZ = 1.0;
 
     // Slow, cozy ~4.4s breathing rhythm with soft inhale-pause-exhale phrasing
     const breathPhase = elapsed * 1.42;
@@ -697,19 +731,65 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
     const tiltCycle = (elapsed % 14.0) / 14.0;
     let idleTilt = 0.0;
     let idleLookUp = 0.0;
-    if (tiltCycle > 0.18 && tiltCycle < 0.38) {
-      const u = (tiltCycle - 0.18) / 0.20;
-      const bell = Math.sin(u * Math.PI);
-      idleTilt = Math.pow(bell, 0.75) * 0.165;
-      idleLookUp = -Math.pow(bell, 0.75) * 0.055;
-    } else if (tiltCycle > 0.64 && tiltCycle < 0.84) {
-      const u = (tiltCycle - 0.64) / 0.20;
-      const bell = Math.sin(u * Math.PI);
-      idleTilt = -Math.pow(bell, 0.75) * 0.145;
-      idleLookUp = -Math.pow(bell, 0.75) * 0.045;
+    if (!isMovingLoco && currentPose === 'idle') {
+      if (tiltCycle > 0.18 && tiltCycle < 0.38) {
+        const u = (tiltCycle - 0.18) / 0.20;
+        const bell = Math.sin(u * Math.PI);
+        idleTilt = Math.pow(bell, 0.75) * 0.165;
+        idleLookUp = -Math.pow(bell, 0.75) * 0.055;
+      } else if (tiltCycle > 0.64 && tiltCycle < 0.84) {
+        const u = (tiltCycle - 0.64) / 0.20;
+        const bell = Math.sin(u * Math.PI);
+        idleTilt = -Math.pow(bell, 0.75) * 0.145;
+        idleLookUp = -Math.pow(bell, 0.75) * 0.045;
+      }
     }
 
-    if (currentPose === 'idle') {
+    if (locoMode === 'walk') {
+      // Crisp, lively jumping-spider tetrapod scurry with subtle joyful body bounce
+      const amp = locomotion.walkAmp;
+      const bob = Math.abs(Math.sin(locomotion.walkPhase)) * 0.009 * amp;
+      wantY = BASE_BODY_Y + 0.004 * amp + bob;
+      wantZ = 0.040;
+      wantPitch = 0.042 * amp;
+      wantRoll = Math.sin(locomotion.walkPhase) * 0.036 * amp - locomotion.turnHint * 0.10;
+      wantYaw = locomotion.turnHint * 0.14;
+      wantAbdPitch = -0.07 + bob * 1.4;
+      wantSquashY = 1.0 + Math.sin(locomotion.walkPhase * 2.0) * 0.018 * amp;
+    } else if (locoMode === 'charge') {
+      // Iconic pre-jump coiled anticipation: hunkers low, shifts weight slightly back, locks eyes on target
+      wantY = BASE_BODY_Y - 0.050;
+      wantZ = 0.014;
+      wantPitch = -0.06 + THREE.MathUtils.clamp(locomotion.chargePitch, -0.30, 0.16);
+      wantRoll = 0.0;
+      wantYaw = 0.0;
+      wantAbdPitch = 0.06;
+      wantCrouch = 1.0;
+      wantSquashY = 0.87;
+      wantStretchZ = 0.94;
+    } else if (locoMode === 'airborne') {
+      // Authentic jumping-spider hydraulic leap (calibrated to video-spider-jump.mp4):
+      // crisp nose-up takeoff -> level horizontal glide across apex -> gentle level touchdown
+      const p = THREE.MathUtils.clamp(locomotion.airProgress, 0, 1);
+      const launchBell = THREE.MathUtils.smoothstep(p, 0.0, 0.18) * (1.0 - THREE.MathUtils.smoothstep(p, 0.42, 0.84));
+      wantY = BASE_BODY_Y + 0.018 * launchBell;
+      wantZ = 0.046;
+      wantPitch = -0.27 * launchBell + 0.09 * THREE.MathUtils.smoothstep(p, 0.56, 1.0);
+      wantRoll = 0.0;
+      wantYaw = 0.0;
+      wantAbdPitch = 0.12 * launchBell - 0.08 * THREE.MathUtils.smoothstep(p, 0.52, 1.0);
+      wantSquashY = 1.0 - 0.04 * launchBell;
+      wantStretchZ = 1.0 + 0.08 * launchBell;
+    } else if (locoMode === 'land') {
+      // Snappy plush 8-paw touchdown cushion rebounding cleanly via spring
+      wantY = BASE_BODY_Y - 0.038;
+      wantZ = 0.038;
+      wantPitch = 0.07;
+      wantAbdPitch = -0.02;
+      wantCrouch = 0.68;
+      wantSquashY = 0.89;
+      wantStretchZ = 0.95;
+    } else if (currentPose === 'idle') {
       // Ultra-calm vertical body breath keeps all 8 grounded paws rock-steady (zero twitchy legs!)
       wantY = BASE_BODY_Y + breath * 0.0028;
       wantPitch = idleLookUp + Math.sin(elapsed * 0.55) * 0.012;
@@ -754,15 +834,20 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
       poseBlend.waveMix = wantWave;
       poseBlend.crouchMix = wantCrouch;
       poseBlend.squashY = wantSquashY;
+      poseBlend.stretchZ = wantStretchZ;
     } else {
-      stepSpring('bodyY', wantY, safeDt, 46.0, 8.6);
-      stepSpring('pitch', wantPitch, safeDt, 34.0, 7.2);
-      stepSpring('roll', wantRoll, safeDt, 32.0, 6.8);
-      stepSpring('yaw', wantYaw, safeDt, 28.0, 7.0);
-      stepSpring('abdPitch', wantAbdPitch, safeDt, 36.0, 7.8);
-      stepSpring('squashY', wantSquashY, safeDt, 48.0, 8.0);
+      const isJumpPhase = locoMode === 'charge' || locoMode === 'airborne' || locoMode === 'land';
+      const springBoost = isJumpPhase ? 3.4 : isMovingLoco ? 1.65 : 1.0;
+      const dampScale = isJumpPhase ? 2.15 : Math.sqrt(springBoost);
+      stepSpring('bodyY', wantY, safeDt, 46.0 * springBoost, 8.6 * dampScale);
+      stepSpring('pitch', wantPitch, safeDt, 38.0 * springBoost, 7.6 * dampScale);
+      stepSpring('roll', wantRoll, safeDt, 32.0 * springBoost, 6.8 * dampScale);
+      stepSpring('yaw', wantYaw, safeDt, 28.0 * springBoost, 7.0 * dampScale);
+      stepSpring('abdPitch', wantAbdPitch, safeDt, 38.0 * springBoost, 8.0 * dampScale);
+      stepSpring('squashY', wantSquashY, safeDt, 52.0 * springBoost, 8.4 * dampScale);
+      stepSpring('stretchZ', wantStretchZ, safeDt, 52.0 * springBoost, 8.4 * dampScale);
 
-      const k = 1.0 - Math.exp(-safeDt * 6.5);
+      const k = 1.0 - Math.exp(-safeDt * (isJumpPhase ? 26.0 : isMovingLoco ? 12.0 : 6.5));
       poseBlend.bodyZ += (wantZ - poseBlend.bodyZ) * k;
       poseBlend.crouchMix += (wantCrouch - poseBlend.crouchMix) * k;
 
@@ -779,27 +864,39 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
     bodyRoot.position.set(0, poseBlend.bodyY, poseBlend.bodyZ);
     bodyRoot.rotation.set(poseBlend.pitch, poseBlend.yaw, poseBlend.roll);
 
-    // Subtle volume-preserving plush squash & stretch on the body
+    // Subtle volume-preserving plush squash & horizontal leap stretch on the body
     const sqY = poseBlend.squashY;
-    const sqXZ = 1.0 / Math.sqrt(Math.max(0.85, sqY));
-    carapaceMesh.scale.set(sqXZ, sqY, sqXZ);
+    const sqXZ = 1.0 / Math.sqrt(Math.max(0.84, sqY));
+    const stZ = poseBlend.stretchZ;
+    const invStZ = 1.0 / Math.sqrt(Math.max(0.85, stZ));
+    carapaceMesh.scale.set(sqXZ * invStZ, sqY * invStZ, sqXZ * stZ);
 
     const abdBreath = 1.0 + breath * 0.016;
     abdomenRoot.rotation.x = poseBlend.abdPitch;
-    abdomenMesh.scale.set(abdBreath * sqXZ, (1.0 + breath * 0.014) * sqY, 1.0 - breath * 0.008);
+    abdomenMesh.scale.set(abdBreath * sqXZ * invStZ, (1.0 + breath * 0.014) * sqY * invStZ, (1.0 - breath * 0.008) * stZ);
 
-    // Intermittent, gentle kitten-like pedipalp pats (quiet & composed while holding raised paw)
+    // Intermittent, gentle kitten-like pedipalp pats (lively during scurry, quiet while holding raised paw)
     const patCalm = 1.0 - poseBlend.waveMix * 0.85;
     const patGate = Math.pow(Math.max(0.0, Math.sin(elapsed * 0.58 + 0.6)), 3.0) * patCalm;
-    const palpA = Math.sin(elapsed * 2.15) * 0.028 * patCalm + Math.sin(elapsed * 3.4) * 0.052 * patGate;
-    const palpB = Math.sin(elapsed * 2.15 + 1.55) * 0.028 * patCalm + Math.sin(elapsed * 3.4 + 1.3) * 0.052 * patGate;
-    const curiousLift = currentPose === 'curious' ? -0.13 : idleLookUp * 1.1;
+    const walkPat = Math.sin(locomotion.walkPhase * 1.0) * 0.095 * locomotion.walkAmp;
+    const palpA =
+      Math.sin(elapsed * 2.15) * 0.028 * patCalm + Math.sin(elapsed * 3.4) * 0.052 * patGate + walkPat;
+    const palpB =
+      Math.sin(elapsed * 2.15 + 1.55) * 0.028 * patCalm + Math.sin(elapsed * 3.4 + 1.3) * 0.052 * patGate - walkPat;
+    const curiousLift =
+      locoMode === 'charge'
+        ? -0.14
+        : locoMode === 'airborne'
+          ? -0.18
+          : currentPose === 'curious' && !isMovingLoco
+            ? -0.13
+            : idleLookUp * 1.1;
     pedipalpL.rotation.set(palpA + curiousLift, 0, Math.abs(palpA) * 0.22);
     pedipalpR.rotation.set(palpB + curiousLift, 0, -Math.abs(palpB) * 0.22);
 
     // Soft, unhurried gaze drift (holds steady & earnest toward viewer when raising paw)
-    const gazeDrift = 1.0 - poseBlend.waveMix * 0.85;
-    const gazeX = Math.sin(elapsed * 0.45) * 0.18 * gazeDrift + poseBlend.roll * 1.25;
+    const gazeDrift = (1.0 - poseBlend.waveMix * 0.85) * (isMovingLoco ? 0.25 : 1.0);
+    const gazeX = Math.sin(elapsed * 0.45) * 0.18 * gazeDrift + poseBlend.roll * 1.25 + locomotion.turnHint * 0.28;
     const gazeY = Math.cos(elapsed * 0.38) * 0.12 * gazeDrift - poseBlend.pitch * 0.65;
     eyePrimaryMat.uniforms.uGazeOffset.value.set(gazeX, gazeY);
     eyeSecondaryMat.uniforms.uGazeOffset.value.set(gazeX * 0.8, gazeY * 0.8);
@@ -809,19 +906,79 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
     // Smooth cubic ease for clean lift & clean set-down (holds completely still at w = 1)
     const wRaw = poseBlend.waveMix;
     const wEase = wRaw * wRaw * (3.0 - 2.0 * wRaw);
+    const walkAmp = locomotion.walkAmp;
+    const airAmp = locomotion.airAmp;
+    const airP = THREE.MathUtils.clamp(locomotion.airProgress, 0, 1);
+    // Hydraulic leap choreography (calibrated to video-spider-jump.mp4):
+    // 1) launchStretch: explosive front-arm forward-up reach + full downward-trailing rear hydraulic kick
+    // 2) landGear: smooth descent swing bringing all 8 legs downward to catch the approaching surface
+    const launchStretch =
+      THREE.MathUtils.smoothstep(airP, 0.0, 0.18) * (1.0 - THREE.MathUtils.smoothstep(airP, 0.44, 0.88)) * airAmp;
+    const landGear =
+      THREE.MathUtils.smoothstep(airP, 0.46, 0.86) * (1.0 - THREE.MathUtils.smoothstep(airP, 0.90, 1.0)) * airAmp;
 
     for (const leg of legs) {
       leg.hipWorld.copy(leg.hipLocal).applyMatrix4(bodyRoot.matrix);
       leg.targetFoot.copy(leg.restFoot);
+      _tmpBend.copy(leg.bendDir);
 
       if (poseBlend.crouchMix > 0.001) {
-        leg.targetFoot.x *= 1.0 + poseBlend.crouchMix * 0.06;
-        leg.targetFoot.z += poseBlend.crouchMix * (leg.spec.pair === 0 ? 0.020 : -0.018);
+        leg.targetFoot.x *= 1.0 + poseBlend.crouchMix * 0.07;
+        leg.targetFoot.z += poseBlend.crouchMix * (leg.spec.pair === 0 ? 0.022 : leg.spec.pair === 3 ? -0.024 : -0.014);
       }
 
-      // Compute grounded resting pose first (all grounded bean paws rest flush on y = 0)
+      // Alternating tetrapod gait: Group A (L1, R2, L3, R4) alternates cleanly with Group B (R1, L2, R3, L4)
+      if (walkAmp > 0.005) {
+        const isGroupB = ((leg.spec.pair + (leg.spec.side > 0 ? 1 : 0)) & 1) === 1;
+        const legPhase = locomotion.walkPhase + (isGroupB ? Math.PI : 0.0) + leg.spec.pair * 0.26;
+        const swing = Math.sin(legPhase);
+        const stride = Math.cos(legPhase);
+        leg.targetFoot.z += stride * 0.052 * walkAmp;
+        leg.targetFoot.x += leg.spec.side * Math.max(0, swing) * 0.014 * walkAmp;
+        leg.targetFoot.y += Math.max(0, swing) * 0.044 * walkAmp;
+      }
+
+      // Mid-air hydraulic leap silhouette (matching video-spider-jump.mp4):
+      // - Pair I shoots boldly forward & eye-level high like open arms reaching for the landing spot
+      // - Pair II dangles slightly down-out for mid-air balance
+      // - Pairs III & IV kick fully DOWN-AND-BACK streaming behind the abdomen (never curled up under belly!)
+      // - On descent (`landGear`), all 8 paws sweep downward beneath the body ready for clean touchdown
+      if (launchStretch > 0.002) {
+        if (leg.spec.pair === 0) {
+          leg.targetFoot.z += 0.170 * launchStretch;
+          leg.targetFoot.y += 0.165 * launchStretch;
+          leg.targetFoot.x *= 1.0 - 0.04 * launchStretch;
+          _tmpBend.set(leg.spec.side * 0.48, 0.82, 0.32).lerp(leg.bendDir, 1.0 - launchStretch);
+        } else if (leg.spec.pair === 1) {
+          leg.targetFoot.z -= 0.055 * launchStretch;
+          leg.targetFoot.y -= 0.045 * launchStretch;
+          leg.targetFoot.x *= 1.0 - 0.06 * launchStretch;
+        } else if (leg.spec.pair === 2) {
+          leg.targetFoot.z -= 0.145 * launchStretch;
+          leg.targetFoot.y -= 0.065 * launchStretch;
+          leg.targetFoot.x *= 1.0 - 0.12 * launchStretch;
+          _tmpBend.set(leg.spec.side * 0.42, 0.72, -0.55).lerp(leg.bendDir, 1.0 - launchStretch);
+        } else {
+          leg.targetFoot.z -= 0.125 * launchStretch;
+          leg.targetFoot.y -= 0.025 * launchStretch;
+          leg.targetFoot.x *= 1.0 - 0.22 * launchStretch;
+          _tmpBend.set(leg.spec.side * 0.34, 0.76, -0.55).lerp(leg.bendDir, 1.0 - launchStretch);
+        }
+      }
+
+      if (landGear > 0.002) {
+        if (leg.spec.pair === 0) {
+          leg.targetFoot.z += 0.055 * landGear;
+          leg.targetFoot.y -= 0.018 * landGear;
+        } else {
+          leg.targetFoot.y -= 0.048 * landGear;
+          leg.targetFoot.x *= 1.0 - 0.06 * landGear;
+        }
+      }
+
+      // Grounded bean paws rest flush on local y = 0
       leg.targetFoot.y += leg.pawR * 0.85;
-      solveLegIK(leg.hipWorld, leg.targetFoot, leg.spec.l1, leg.spec.l2, leg.bendDir, leg.kneePos);
+      solveLegIK(leg.hipWorld, leg.targetFoot, leg.spec.l1, leg.spec.l2, _tmpBend, leg.kneePos);
 
       if (leg.spec.id === 'R1' && wEase > 0.001) {
         // Zero-singularity spherical FK blend from grounded stance to raised salute:
@@ -861,6 +1018,13 @@ export function createProtagonistSpider6L({ scale = 1.0, initialPose = 'idle' } 
         currentPose = poseId;
       }
       return currentPose;
+    },
+    setLocomotion(next = {}) {
+      if (typeof next.mode === 'string') locomotion.mode = next.mode;
+      if (typeof next.speed === 'number') locomotion.speed = next.speed;
+      if (typeof next.turnHint === 'number') locomotion.turnHint = next.turnHint;
+      if (typeof next.chargePitch === 'number') locomotion.chargePitch = next.chargePitch;
+      if (typeof next.airProgress === 'number') locomotion.airProgress = next.airProgress;
     },
     update(dt, elapsed) {
       updateRig(dt, elapsed);

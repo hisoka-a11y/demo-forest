@@ -3,6 +3,7 @@ import { createPixelForestMaterial, forestUniforms, setForestHeroPools } from '.
 import { createHollowTextures } from './hollowTextures.js';
 import {
   HOLLOW_LAYOUT,
+  evalHollowMossGrowth,
   sampleHollowFloorHeight,
   sampleHollowSurface,
   createHollowFloorGeometry,
@@ -623,7 +624,7 @@ export function buildTreeHollowScene({ canvas }) {
   applyLightMood();
   applyLightConfig();
 
-  // 5. Portrait 9:16 Macro-Telephoto Camera & Gentle Single-Finger Parallax Drag (±14° yaw, oblique macro pitch)
+  // 5. Portrait 9:16 Macro-Telephoto Pure Free Camera (±14° gentle parallax driven by unified gesture dispatcher)
   const camera = new THREE.PerspectiveCamera(36, 9 / 16, 0.3, 60);
   const baseTarget = new THREE.Vector3(0.04, 1.58, -0.08);
   const stageFocalPoint = new THREE.Vector3(HOLLOW_LAYOUT.poolCenter.x, 0.12, HOLLOW_LAYOUT.poolCenter.z + 0.06);
@@ -634,47 +635,15 @@ export function buildTreeHollowScene({ canvas }) {
   let currentYaw = 0;
   let currentPitch = 0;
 
-  let dragging = false;
-  let activePointerId = null;
-  let lastX = 0;
-  let lastY = 0;
-
-  function onPointerDown(e) {
-    if (dragging) return;
-    dragging = true;
-    activePointerId = e.pointerId;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    canvas.setPointerCapture?.(e.pointerId);
-  }
-
-  function onPointerMove(e) {
-    if (!dragging || e.pointerId !== activePointerId) return;
-    const dx = e.clientX - lastX;
-    const dy = e.clientY - lastY;
-    lastX = e.clientX;
-    lastY = e.clientY;
-
+  function onCameraDrag(dx, dy) {
     targetYaw = THREE.MathUtils.clamp(targetYaw - dx * 0.0022, -0.24, 0.24);
     targetPitch = THREE.MathUtils.clamp(targetPitch + dy * 0.0016, -0.08, 0.10);
   }
 
-  function onPointerUp(e) {
-    if (e.pointerId !== activePointerId) return;
-    dragging = false;
-    activePointerId = null;
-  }
-
-  function onDoubleClick() {
+  function onCameraReset() {
     targetYaw = 0;
     targetPitch = 0;
   }
-
-  canvas.addEventListener('pointerdown', onPointerDown);
-  canvas.addEventListener('pointermove', onPointerMove);
-  canvas.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointercancel', onPointerUp);
-  canvas.addEventListener('dblclick', onDoubleClick);
 
   function applyCameraPose(elapsed = 0) {
     const idleYaw = Math.sin(elapsed * 0.22) * 0.010;
@@ -754,11 +723,6 @@ export function buildTreeHollowScene({ canvas }) {
 
   function dispose() {
     activePipeline = null;
-    canvas.removeEventListener('pointerdown', onPointerDown);
-    canvas.removeEventListener('pointermove', onPointerMove);
-    canvas.removeEventListener('pointerup', onPointerUp);
-    canvas.removeEventListener('pointercancel', onPointerUp);
-    canvas.removeEventListener('dblclick', onDoubleClick);
     skylightSpot.shadow.map?.dispose();
     skylightBeam.dispose();
     canopyCrevice.dispose();
@@ -766,11 +730,44 @@ export function buildTreeHollowScene({ canvas }) {
     for (const item of disposables) item.dispose();
   }
 
-  // Standard diorama stage contract consumed by SceneManager's decoupled actor host
+  // Standard 3D diorama stage contract consumed by SceneManager's decoupled actor host.
+  // Declares walkable/climbable 3D meshes (floor + moss + lower-mid root-bark wall + flanking roots)
+  // and visible sanctuary bounds so generic locomotion works identically across all future scenes.
+  const walkableMeshes = [
+    mossCushionMesh,
+    floorMesh,
+    backWallMesh,
+    leftHeroRootMesh,
+    rightAlcoveRootMesh,
+    rightLowSpurMesh
+  ];
+
   const stage = {
     id: 'tree-hollow',
+    camera,
     actorRoot,
+    walkableMeshes,
     sampleSurface: sampleHollowSurface,
+    // Excludes alpha-discarded invisible outer moss skirts from BOTH tap picking AND solid obstacle checks
+    isSolidHit(hit) {
+      if (hit.object === mossCushionMesh && evalHollowMossGrowth(hit.point.x, hit.point.z).coverage < 0.16) {
+        return false;
+      }
+      return true;
+    },
+    isWalkableHit(hit) {
+      if (!stage.isSolidHit(hit)) return false;
+      const p = hit.point;
+      const n = hit.worldNormal;
+      // Keep movement strictly inside the sunlit lower-mid 3D sanctuary stage (no blind dark-void edges)
+      if (n.y < -0.22) return false;
+      if (n.z < -0.25 && n.y < 0.35) return false;
+      if (p.y < -0.32 || p.y > 2.55) return false;
+      if (p.z < -2.35 || p.z > 1.38) return false;
+      const highT = THREE.MathUtils.clamp((p.y - 1.05) / 1.50, 0, 1);
+      const maxX = THREE.MathUtils.lerp(1.58, 1.24, highT);
+      return Math.abs(p.x) <= maxX;
+    },
     anchors: {
       // Sunlit warm humus pocket between left & right moss cushions, scaled to palm-miniature 6L (~8-10mm vs ~3cm dry leaf)
       home: { x: 0.08, z: 0.22, yaw: -0.24, scale: 0.82 }
@@ -782,6 +779,8 @@ export function buildTreeHollowScene({ canvas }) {
     overlayScene,
     camera,
     stage,
+    onCameraDrag,
+    onCameraReset,
     lights: { ambientHemi, skylightSpot, heroHotspot, floorBounce, alcoveStageBounce },
     skylightBeam,
     configurePipeline,

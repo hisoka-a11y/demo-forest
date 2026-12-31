@@ -1,7 +1,11 @@
+import { resetForestUniforms } from '../art/forestMaterial.js';
+import { createPortraitGestureInput } from '../core/portraitGestureInput.js';
+
 /**
  * Lightweight single-active-scene lifecycle manager for portrait diorama vignettes.
- * Keeps GPU memory minimal by tearing down the outgoing scene & its private overlay UI
- * and resetting shared pipeline overrides before initializing the next scene.
+ * Keeps GPU memory minimal by tearing down the outgoing scene & its private overlay UI,
+ * resetting shared pipeline & forest shader overrides, and routing unified touch/pointer
+ * gestures cleanly between pure free cameras and the decoupled actor host.
  */
 export class SceneManager {
   constructor({ registry, canvas, pipeline, actorHost = null }) {
@@ -14,6 +18,24 @@ export class SceneManager {
     this.activeOverlayUI = null;
     this._viewportWidth = 1;
     this._viewportHeight = 1;
+
+    this._gestureInput =
+      canvas && typeof canvas.addEventListener === 'function'
+        ? createPortraitGestureInput({
+            canvas,
+            isEnabled: () => Boolean(this.activeScene && !this.activeScene.ownsPointerInput),
+            onDrag: (dx, dy) => this.activeScene?.onCameraDrag?.(dx, dy),
+            onTap: (pt) => {
+              if (this.actorHost?.handleTap?.(pt)) return true;
+              return Boolean(this.activeScene?.onTap?.(pt));
+            },
+            onLongPress: (pt) => {
+              if (this.actorHost?.handleLongPress?.(pt)) return true;
+              return Boolean(this.activeScene?.onLongPress?.(pt));
+            },
+            onDoubleTap: () => this.activeScene?.onCameraReset?.()
+          })
+        : null;
   }
 
   listScenes() {
@@ -34,8 +56,10 @@ export class SceneManager {
       throw new Error(`[SceneManager] Unknown scene id: "${sceneId}"`);
     }
 
+    this._gestureInput?.reset();
     this._teardownActive();
     this.pipeline.resetSceneOverrides();
+    resetForestUniforms();
 
     const nextScene = def.create({
       canvas: this.canvas,
@@ -82,6 +106,8 @@ export class SceneManager {
   }
 
   dispose() {
+    this._gestureInput?.dispose();
+    this._gestureInput = null;
     this._teardownActive();
     this.actorHost?.dispose?.();
   }

@@ -531,6 +531,7 @@ export function buildSpiderWorkbenchScene({ canvas }) {
     worldScene,
     overlayScene,
     camera,
+    ownsPointerInput: true,
     spiderMount,
     configurePipeline,
     update,

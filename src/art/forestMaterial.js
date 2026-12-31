@@ -54,6 +54,28 @@ export function setForestHeroPools(pools = []) {
 }
 
 /**
+ * Restores neutral shared forest shader defaults before mounting a new scene so fog, wind,
+ * rim tint, shadow hue, or hero pools never bleed across multi-scene diorama transitions.
+ */
+export function resetForestUniforms() {
+  forestUniforms.uWindIntensity.value = 0.25;
+  forestUniforms.uWindDir.value.copy(WIND_DIR);
+  forestUniforms.uSunDir.value.set(-0.68, 0.68, 0.22).normalize();
+  forestUniforms.uFogLowColor.value.set('#040a08');
+  forestUniforms.uFogHighColor.value.set('#040a08');
+  forestUniforms.uFogSunColor.value.set('#10211b');
+  forestUniforms.uFogNear.value = 18.0;
+  forestUniforms.uFogFar.value = 68.0;
+  forestUniforms.uRimColor.value.set(1.0, 0.94, 0.72);
+  forestUniforms.uShadowTint.value.set(0.002, 0.004, 0.004);
+  forestUniforms.uStarStrength.value = 0.0;
+  forestUniforms.uCelestialPresence.value = 1.0;
+  forestUniforms.uFocusTarget.value.set(0, 4, 0);
+  forestUniforms.uFocusFadeStrength.value = 0.0;
+  setForestHeroPools([]);
+}
+
+/**
  * Extends MeshLambertMaterial with the core HD-2D forest look:
  * - Terminator-compressed Bayer cel shading & albedo-invariant shadow hue anchoring
  * - Wind-coupled dappled canopy lighting and multi-tone vertical mist
