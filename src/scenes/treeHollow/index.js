@@ -26,6 +26,8 @@ export const treeHollowSceneDef = {
           setSilkEnabled: (on) => scene.setSilkEnabled(on),
           getPixelScale: () => scene.getPixelScale(),
           setPixelScale: (scale) => scene.setPixelScale(scale),
+          getShadingMode: () => scene.getShadingMode(),
+          setShadingMode: (mode) => scene.setShadingMode(mode),
           onOpenWorkbench: switchScene ? () => switchScene('spider-workbench') : null
         });
       }

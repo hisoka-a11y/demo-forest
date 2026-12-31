@@ -19,6 +19,7 @@ export const forestUniforms = {
   uShadowTint: { value: new THREE.Vector3(0.025, 0.055, 0.052) },
   uStarStrength: { value: 0.0 },
   uCelestialPresence: { value: 1.0 },
+  uCelBlend: { value: 0.0 },
   uFocusTarget: { value: new THREE.Vector3(0, 4, 0) },
   uFocusFadeStrength: { value: 0.0 },
   uHeroPoolPos: {
@@ -70,6 +71,7 @@ export function resetForestUniforms() {
   forestUniforms.uShadowTint.value.set(0.002, 0.004, 0.004);
   forestUniforms.uStarStrength.value = 0.0;
   forestUniforms.uCelestialPresence.value = 1.0;
+  forestUniforms.uCelBlend.value = 0.0;
   forestUniforms.uFocusTarget.value.set(0, 4, 0);
   forestUniforms.uFocusFadeStrength.value = 0.0;
   setForestHeroPools([]);
@@ -117,7 +119,7 @@ export function createPixelForestMaterial({
 
   // Key only on compile-time GLSL branches so materials with different numeric uniforms share programs.
   mat.customProgramCacheKey = () =>
-    `pixel-forest-v4-${mossEdgeCutout ? 'me1' : 'me0'}-${foliageDome ? 'fd1' : 'fd0'}-${useAtlas ? 'at1' : 'at0'}`;
+    `pixel-forest-v5-${mossEdgeCutout ? 'me1' : 'me0'}-${foliageDome ? 'fd1' : 'fd0'}-${useAtlas ? 'at1' : 'at0'}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = forestUniforms.uTime;
@@ -132,6 +134,7 @@ export function createPixelForestMaterial({
     shader.uniforms.uRimColor = forestUniforms.uRimColor;
     shader.uniforms.uShadowTint = forestUniforms.uShadowTint;
     shader.uniforms.uCelestialPresence = forestUniforms.uCelestialPresence;
+    shader.uniforms.uCelBlend = forestUniforms.uCelBlend;
     shader.uniforms.uFocusTarget = forestUniforms.uFocusTarget;
     shader.uniforms.uFocusFadeStrength = forestUniforms.uFocusFadeStrength;
     shader.uniforms.uHeroPoolPos = forestUniforms.uHeroPoolPos;
@@ -273,6 +276,7 @@ export function createPixelForestMaterial({
         uniform vec3 uRimColor;
         uniform vec3 uShadowTint;
         uniform float uCelestialPresence;
+        uniform float uCelBlend;
         uniform vec3 uFocusTarget;
         uniform float uFocusFadeStrength;
         uniform vec2 uHeroPoolPos[3];
@@ -383,27 +387,42 @@ export function createPixelForestMaterial({
         }`
       )
       .replace(
-        'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
-        `float rawNL = dot( geometryNormal, directLight.direction );
-        float dotNL = saturate( rawNL );
-        float dapple = mix(1.0, canopyDapple(vForestWorldPos, uTime), uDappleStrength * uCelestialPresence);
-        float rawLit = dotNL * dapple;
-        // Terminator compression: concentrate cel bands and Bayer dither along the light-shadow turning
-        // edge while dampening dither on sunlit plateaus so broad surfaces stay calm rather than noisy.
-        float termDitherMask = mix(0.42, 1.0, 1.0 - smoothstep(0.44, 0.68, rawLit));
-        float dither = (bayer4x4(gl_FragCoord.xy) - 0.5) * (0.28 / max(2.0, uCelSteps)) * termDitherMask;
-        float litVal = saturate(rawLit + dither);
-        float bandCoord = litVal < 0.48
-          ? (litVal / 0.48) * 0.72
-          : 0.72 + ((litVal - 0.48) / 0.52) * 0.28;
-        float celIdx = floor(bandCoord * uCelSteps + 0.16) / uCelSteps;
-        float celNL = pow(saturate(celIdx), 1.15);
-        dotNL = mix(rawLit, celNL, 0.80);
-        // Backlit foliage translucency keeps thin leaves luminous against canopy light.
-        if (uSubsurface > 0.001) {
-          float backLit = saturate(dot(-geometryNormal, directLight.direction) * 0.55 + 0.45);
-          dotNL += backLit * uSubsurface * dapple * 0.52;
-        }`
+        '#include <lights_lambert_pars_fragment>',
+        `varying vec3 vViewPosition;
+        struct LambertMaterial {
+          vec3 diffuseColor;
+          float specularStrength;
+        };
+        void RE_Direct_Lambert( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
+          float rawNL = dot( geometryNormal, directLight.direction );
+          float dotNL = saturate( rawNL );
+          float dapple = mix(1.0, canopyDapple(vForestWorldPos, uTime), uDappleStrength * uCelestialPresence);
+          float rawLit = dotNL * dapple;
+
+          if (uCelBlend > 0.001) {
+            float termDitherMask = mix(0.35, 1.0, 1.0 - smoothstep(0.45, 0.72, rawLit));
+            float dither = (bayer4x4(gl_FragCoord.xy) - 0.5) * (0.48 / max(2.0, uCelSteps)) * termDitherMask;
+            float litVal = saturate(rawLit + dither);
+            float celIdx = floor(litVal * uCelSteps + 0.5) / uCelSteps;
+            dotNL = mix(rawLit, celIdx, clamp(uCelBlend, 0.0, 1.0));
+          } else {
+            dotNL = rawLit;
+          }
+
+          // Backlit foliage translucency keeps thin leaves luminous against canopy light.
+          if (uSubsurface > 0.001) {
+            float backLit = saturate(dot(-geometryNormal, directLight.direction) * 0.55 + 0.45);
+            dotNL += backLit * uSubsurface * dapple * 0.52;
+          }
+
+          vec3 irradiance = dotNL * directLight.color;
+          reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
+        }
+        void RE_IndirectDiffuse_Lambert( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
+          reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
+        }
+        #define RE_Direct RE_Direct_Lambert
+        #define RE_IndirectDiffuse RE_IndirectDiffuse_Lambert`
       )
       .replace(
         'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;',
@@ -421,12 +440,30 @@ export function createPixelForestMaterial({
         vec3 bounceCol = mix(vec3(0.16, 0.22, 0.20), uFogLowColor * 0.92, 0.65);
         vec3 shadowTint = uShadowTint * (diffuseColor.rgb + bounceCol * underMask * 0.65);
 
+        // Albedo-invariant perceptual Bayer irradiance stepping (active when uCelBlend > 0):
+        // quantizes the 3D spotlight/point-light irradiance field into crisp pixel-art bands while
+        // keeping hand-crafted pixel textures untouched and allowing smooth HDR when uCelBlend = 0.
+        float diffuseLum = max(0.06, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
+        vec3 directDiff = reflectedLight.directDiffuse;
+        if (uCelBlend > 0.001) {
+          float directLuma = dot(directDiff, vec3(0.2126, 0.7152, 0.0722));
+          float irrad = directLuma / diffuseLum;
+          if (irrad > 0.004) {
+            float steps = max(2.0, uCelSteps);
+            float pIrrad = sqrt(clamp(irrad / 1.85, 0.0, 1.35));
+            float bd = (bayer4x4(gl_FragCoord.xy) - 0.5) * (0.78 / steps);
+            float qP = floor(max(0.0, pIrrad + bd) * steps + 0.5) / steps;
+            float qIrrad = (qP * qP) * 1.85;
+            vec3 quantDiff = directDiff * (qIrrad / irrad);
+            directDiff = mix(directDiff, quantDiff, clamp(uCelBlend, 0.0, 1.0));
+          }
+        }
+
         // Shared shadow hue anchor: divides out albedo so dark sunlit bark keeps its warm hue while
         // genuine cast/self-shadows converge gently toward the atmospheric mist color. Blend weight
         // stays conservative so low-sun dawn/dusk foliage retains chromatic richness rather than greying out.
-        vec3 shadowBase = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + shadowTint;
-        float diffuseLum = max(0.08, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
-        float directIrrad = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / diffuseLum;
+        vec3 shadowBase = directDiff + reflectedLight.indirectDiffuse + shadowTint;
+        float directIrrad = dot(directDiff, vec3(0.2126, 0.7152, 0.0722)) / diffuseLum;
         float deepShadow = (1.0 - smoothstep(0.08, 0.42, directIrrad)) * (1.0 - sunFace * 0.48);
         float shadowLuma = dot(shadowBase, vec3(0.2126, 0.7152, 0.0722));
         float anchorLum = max(0.02, dot(uFogLowColor, vec3(0.2126, 0.7152, 0.0722)));

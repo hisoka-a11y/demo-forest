@@ -14,6 +14,8 @@ export function mountTempLightControls({
   setSilkEnabled,
   getPixelScale,
   setPixelScale,
+  getShadingMode,
+  setShadingMode,
   onOpenWorkbench
 }) {
   const host = document.createElement('aside');
@@ -31,6 +33,12 @@ export function mountTempLightControls({
     { scale: 3, label: '粗 3×' },
     { scale: 2, label: '实机 2×' },
     { scale: 1, label: '原生 1×' }
+  ];
+
+  const shadingModes = [
+    { mode: 'cel', label: '4阶像素' },
+    { mode: 'soft', label: '柔阶微光' },
+    { mode: 'hdr', label: '丝滑HDR' }
   ];
 
   const controlsSpec = [
@@ -63,6 +71,13 @@ export function mountTempLightControls({
         ? `<div class="tlc-moods" style="grid-template-columns: repeat(3, minmax(0, 1fr));" role="group" aria-label="像素精度档位">
             ${pixelScales
               .map((p) => `<button type="button" class="tlc-btn" data-pixel="${p.scale}">${p.label}</button>`)
+              .join('')}
+          </div>`
+        : ''}
+      ${typeof setShadingMode === 'function'
+        ? `<div class="tlc-moods" style="grid-template-columns: repeat(3, minmax(0, 1fr));" role="group" aria-label="光照色阶模式">
+            ${shadingModes
+              .map((s) => `<button type="button" class="tlc-btn" data-shading="${s.mode}">${s.label}</button>`)
               .join('')}
           </div>`
         : ''}
@@ -111,6 +126,7 @@ export function mountTempLightControls({
   const readoutEl = host.querySelector('[data-readout]');
   const moodBtns = Array.from(host.querySelectorAll('[data-mood]'));
   const pixelBtns = Array.from(host.querySelectorAll('[data-pixel]'));
+  const shadingBtns = Array.from(host.querySelectorAll('[data-shading]'));
   const shroudBtn = host.querySelector('[data-action="shroud"]');
 
   function syncPixelBtns() {
@@ -127,6 +143,21 @@ export function mountTempLightControls({
     });
   }
   syncPixelBtns();
+
+  function syncShadingBtns() {
+    if (!shadingBtns.length || typeof getShadingMode !== 'function') return;
+    const current = getShadingMode();
+    for (const btn of shadingBtns) {
+      btn.classList.toggle('is-active', btn.dataset.shading === current);
+    }
+  }
+  for (const btn of shadingBtns) {
+    btn.addEventListener('click', () => {
+      setShadingMode?.(btn.dataset.shading);
+      syncShadingBtns();
+    });
+  }
+  syncShadingBtns();
 
   function syncShroudBtn() {
     if (!shroudBtn) return;
@@ -216,6 +247,7 @@ export function mountTempLightControls({
   resetBtn?.addEventListener('click', () => {
     syncUI(resetLightConfig());
     syncPixelBtns();
+    syncShadingBtns();
   });
 
   let collapsed = false;

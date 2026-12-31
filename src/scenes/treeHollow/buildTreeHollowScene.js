@@ -59,42 +59,43 @@ const LIGHT_MOODS = {
   },
   noon: {
     label: '正午清光',
-    beamCore: '#fffef6',
-    beamMid: '#e6f4dc',
-    beamEdge: '#86bda8',
-    beamIntensity: 1.08,
-    spotColor: '#f4f4e0',
-    spotIntensity: 60,
-    hotspotColor: '#fffbe4',
-    hotspotIntensity: 68,
-    bounceColor: '#98be86',
-    bounceIntensity: 8.4,
-    // Daytime canopy-filtered sage-neutral fill (calmed so climbable rear bark never upstages the midground hero)
-    stageBounceColor: '#92ae98',
+    beamCore: '#fff9e6',
+    beamMid: '#e6f0d0',
+    beamEdge: '#6da8b6',
+    beamIntensity: 1.06,
+    spotColor: '#fff1d4',
+    spotIntensity: 66,
+    hotspotColor: '#ffe9b8',
+    hotspotIntensity: 80,
+    bounceColor: '#8eb68c',
+    bounceIntensity: 7.4,
+    // Cool slate-teal forest-shadow fill eliminates olive mud on rear timber while warm sunlit
+    // spotlights carve a luminous daytime clearing pool (classic cool-shadow / warm-light split)
+    stageBounceColor: '#7e9fb2',
     stageBounceIntensity: 10.6,
-    hemiSky: '#163027',
-    hemiGround: '#040907',
-    hemiIntensity: 0.115,
-    clearColor: '#040a08',
-    fogSunColor: '#10211b',
-    shadowTint: [0.0014, 0.0040, 0.0044],
-    rimColor: [0.96, 0.98, 0.80],
-    edgeTint: [1.02, 1.02, 0.82],
-    gradeShadow: [-0.005, 0.006, 0.009],
-    gradeHighlight: [0.011, 0.012, 0.003],
-    floorTint: '#beb8aa',
-    mossTint: '#a6ba96',
-    barkTint: '#a4b0a2',
-    rootTint: '#848e84',
-    leafTint: '#948a76',
-    exposure: 1.06,
-    bloomThreshold: 0.68,
-    // Warm dark humus-moss air near the stage/soil -> cool deep pine -> velvet near-black corners
-    shroudFarSrgb: [1, 4, 5],
-    shroudMidSrgb: [6, 13, 13],
-    shroudNearSrgb: [17, 17, 12],
-    creviceRimWarm: '#ccd6b2',
-    creviceRimCool: '#5d7664',
+    hemiSky: '#162d42',
+    hemiGround: '#04080e',
+    hemiIntensity: 0.16,
+    clearColor: '#03080e',
+    fogSunColor: '#102432',
+    shadowTint: [0.0020, 0.0052, 0.0108],
+    rimColor: [1.02, 0.96, 0.76],
+    edgeTint: [1.06, 0.99, 0.78],
+    gradeShadow: [-0.007, 0.004, 0.017],
+    gradeHighlight: [0.020, 0.015, -0.006],
+    floorTint: '#c2b9a8',
+    mossTint: '#a6be92',
+    barkTint: '#b0b2ae',
+    rootTint: '#889298',
+    leafTint: '#968a74',
+    exposure: 1.07,
+    bloomThreshold: 0.66,
+    // Deep forest pine-indigo air near stage -> twilight indigo -> velvet near-black corners
+    shroudFarSrgb: [1, 4, 8],
+    shroudMidSrgb: [5, 12, 19],
+    shroudNearSrgb: [12, 19, 22],
+    creviceRimWarm: '#d6d8b4',
+    creviceRimCool: '#4d7084',
     creviceRimIntensity: 0.17
   },
   dusk: {
@@ -176,6 +177,12 @@ const LIGHT_MOODS = {
     creviceRimCool: '#3e6284',
     creviceRimIntensity: 0.165
   }
+};
+
+const SHADING_MODES = {
+  cel: { label: '4阶像素', celBlend: 0.92 },
+  soft: { label: '柔阶微光', celBlend: 0.42 },
+  hdr: { label: '丝滑HDR', celBlend: 0.0 }
 };
 
 // Dithered Darkness Shroud envelope (shared across moods; 3-stop sRGB ramps live in LIGHT_MOODS).
@@ -452,8 +459,9 @@ export function buildTreeHollowScene({ canvas }) {
   const lightConfig = { ...DEFAULT_LIGHT_CONFIG };
   let activePipeline = null;
   let pixelScale = 2;
-  // A/B toggles (`?shroud=0` / `?crevice=0` / `?silk=0` boot with the respective layer disabled)
+  // A/B toggles (`?shroud=0` / `?crevice=0` / `?silk=0` / `?shading=cel|soft|hdr`)
   const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  let shadingMode = SHADING_MODES[searchParams?.get('shading')] ? searchParams.get('shading') : 'soft';
   let shroudEnabled = !searchParams || searchParams.get('shroud') !== '0';
   let creviceEnabled = !searchParams || searchParams.get('crevice') !== '0';
   let silkEnabled = !searchParams || searchParams.get('silk') !== '0';
@@ -534,6 +542,7 @@ export function buildTreeHollowScene({ canvas }) {
     forestUniforms.uFogSunColor.value.set(m.fogSunColor);
     forestUniforms.uShadowTint.value.set(...m.shadowTint);
     forestUniforms.uRimColor.value.set(...m.rimColor);
+    forestUniforms.uCelBlend.value = (SHADING_MODES[shadingMode] || SHADING_MODES.soft).celBlend;
 
     canopyCrevice.setMood({
       rimWarm: m.creviceRimWarm,
@@ -822,6 +831,15 @@ export function buildTreeHollowScene({ canvas }) {
       activePipeline?.setPixelScale(clamped);
       return pixelScale;
     },
+    getShadingMode() {
+      return shadingMode;
+    },
+    setShadingMode(mode) {
+      const next = SHADING_MODES[mode] ? mode : 'soft';
+      shadingMode = next;
+      forestUniforms.uCelBlend.value = SHADING_MODES[next].celBlend;
+      return shadingMode;
+    },
     getShroudEnabled() {
       return shroudEnabled;
     },
@@ -867,6 +885,7 @@ export function buildTreeHollowScene({ canvas }) {
     resetLightConfig() {
       Object.assign(lightConfig, DEFAULT_LIGHT_CONFIG);
       pixelScale = 2;
+      shadingMode = 'soft';
       activePipeline?.setPixelScale(2);
       applyLightMood();
       applyLightConfig();

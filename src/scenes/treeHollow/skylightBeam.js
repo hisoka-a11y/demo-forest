@@ -177,14 +177,14 @@ export function createHollowSkylightBeam({
           if (softOcc <= 0.001) discard;
 
           // Asymmetric natural vertical density:
-          // - Crisp translucent entry high above (avoiding a pinched bright flashlight nozzle)
-          // - Airy, legible parallel filaments through mid-air without washing out rear bark
-          // - Whisper of damp floor-contact mist right where light meets moss
+          // - Crisp luminous entry high above in the dark upper third
+          // - Crystal-clear lower-mid air window so the rear bark wall & hero spider stay unwashed
+          // - Ultra-restrained whisper where sunbeam kisses the center moss clearing
           float topFade = smoothstep(1.0, 0.92, vUv.y);
           float bottomFade = smoothstep(0.0, 0.09, vUv.y);
-          float upperPresence = mix(0.70, 1.22, pow(vUv.y, 0.95));
-          float midAirLightness = 1.0 - exp(-pow((vUv.y - 0.44) / 0.26, 2.0)) * 0.12;
-          float floorKiss = exp(-pow((vUv.y - 0.10) / 0.13, 2.0)) * 0.24;
+          float upperPresence = mix(0.46, 1.26, pow(vUv.y, 0.92));
+          float midAirLightness = 1.0 - exp(-pow((vUv.y - 0.34) / 0.24, 2.0)) * 0.24;
+          float floorKiss = exp(-pow((vUv.y - 0.10) / 0.13, 2.0)) * 0.10;
           float vProfile = topFade * bottomFade * (upperPresence * midAirLightness + floorKiss);
 
           float lateral = 1.0;
@@ -255,7 +255,7 @@ export function createHollowSkylightBeam({
     new THREE.Mesh(
       veilGeo,
       createRibbonMaterial({
-        opacity: 0.056,
+        opacity: 0.038,
         phase: 0.3,
         warmBias: 0.32,
         baseTopW: 0.96,
@@ -271,7 +271,7 @@ export function createHollowSkylightBeam({
   const heroRib = new THREE.Mesh(
     ribbonGeo,
     createRibbonMaterial({
-      opacity: 0.245,
+      opacity: 0.225,
       phase: 0.7,
       warmBias: 0.96,
       baseTopW: 1.04,
