@@ -103,7 +103,12 @@ export function createPixelForestMaterial({
   fogScale = 1.0,
   mossEdgeCutout = false,
   foliageDome = false,
-  uvAtlasScale = 1.0
+  uvAtlasScale = 1.0,
+  groundBlend = false,
+  groundMap = null,
+  groundTint = '#ffffff',
+  groundTileSpan = 11.6,
+  groundTileRepeat = 3.2
 } = {}) {
   const mat = new THREE.MeshLambertMaterial({
     map,
@@ -116,10 +121,15 @@ export function createPixelForestMaterial({
   });
 
   const useAtlas = uvAtlasScale < 0.999;
+  const useGroundBlend = Boolean(groundBlend && groundMap);
+  const groundTintUniform = { value: new THREE.Color(groundTint) };
+  if (useGroundBlend) {
+    mat.userData.groundTint = groundTintUniform.value;
+  }
 
   // Key only on compile-time GLSL branches so materials with different numeric uniforms share programs.
   mat.customProgramCacheKey = () =>
-    `pixel-forest-v5-${mossEdgeCutout ? 'me1' : 'me0'}-${foliageDome ? 'fd1' : 'fd0'}-${useAtlas ? 'at1' : 'at0'}`;
+    `pixel-forest-v7-${mossEdgeCutout ? 'me1' : 'me0'}-${foliageDome ? 'fd1' : 'fd0'}-${useAtlas ? 'at1' : 'at0'}-${useGroundBlend ? 'gb1' : 'gb0'}`;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = forestUniforms.uTime;
@@ -152,6 +162,12 @@ export function createPixelForestMaterial({
     shader.uniforms.uFogScale = { value: fogScale };
     shader.uniforms.uMossEdgeCutout = { value: mossEdgeCutout ? 1.0 : 0.0 };
     shader.uniforms.uAtlasScale = { value: uvAtlasScale };
+    if (useGroundBlend) {
+      shader.uniforms.uGroundMap = { value: groundMap };
+      shader.uniforms.uGroundTint = groundTintUniform;
+      shader.uniforms.uGroundTileSpan = { value: groundTileSpan };
+      shader.uniforms.uGroundTileRepeat = { value: groundTileRepeat };
+    }
 
     // --- Vertex Shader ---
     shader.vertexShader = shader.vertexShader
@@ -167,10 +183,25 @@ export function createPixelForestMaterial({
         uniform float uAtlasScale;
         ${mossEdgeCutout ? 'attribute float aMossEdge;' : ''}
         ${useAtlas ? 'attribute vec2 aAtlasOffset;' : ''}
+        ${useGroundBlend ? 'attribute float aGroundBlend;\n        attribute vec3 aGroundColor;\n        varying float vGroundBlend;\n        varying vec3 vGroundColor;' : ''}
         varying float vMossEdge;
         varying vec3 vForestWorldPos;
         varying vec3 vForestWorldNormal;
         ${WIND_GLSL_HELPERS}`
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+        ${
+          useGroundBlend
+            ? `vGroundBlend = aGroundBlend;
+        vGroundColor = aGroundColor;
+        // Normal Transfer (Terrain Normal Blending): smoothly tilt lower trunk/root normals toward
+        // upward ground normal (+Y) across the contact skirt so lighting flows seamlessly across the seam.
+        float gbNormT = smoothstep(0.08, 0.96, aGroundBlend);
+        objectNormal = normalize(mix(objectNormal, vec3(0.0, 1.0, 0.0), gbNormT));`
+            : ''
+        }`
       )
       .replace(
         '#include <uv_vertex>',
@@ -289,6 +320,7 @@ export function createPixelForestMaterial({
         uniform float uOccluderFade;
         uniform float uFogScale;
         uniform float uMossEdgeCutout;
+        ${useGroundBlend ? 'uniform sampler2D uGroundMap;\n        uniform vec3 uGroundTint;\n        uniform float uGroundTileSpan;\n        uniform float uGroundTileRepeat;\n        varying float vGroundBlend;\n        varying vec3 vGroundColor;' : ''}
         varying float vMossEdge;
         varying vec3 vForestWorldPos;
         varying vec3 vForestWorldNormal;
@@ -332,6 +364,57 @@ export function createPixelForestMaterial({
           float w2 = sin(p.x * 0.95 - p.y * 0.72 + t * 0.25) * 0.5;
           float forestDapple = smoothstep(-0.25, 0.58, w1 + w2 * 0.45);
           return clamp(max(forestDapple * 0.88, heroBoost), 0.18, 1.25);
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        ${
+          useGroundBlend
+            ? `if (vGroundBlend > 0.004) {
+          // Wide, Zero-Outline Bark-Fiber-Interlocking Terrain Blend:
+          // 1) Uses 1:1 square world-space ground UVs (no horizontal shelf-streaking on steep walls).
+          // 2) Gradually weathers lower yellow-ochre bark into damp root-umber BEFORE soil takeover so
+          //    vertical bark ridges mellow smoothly instead of colliding head-first with a dark seam line.
+          // 3) Deeply interlocks wood texture with earth: soil climbs high into dark bark fissures while
+          //    weathered wood fibers reach deeply down into the humus contact apron (no dampCrease black outline!).
+          vec2 gUv = vec2(
+            vForestWorldPos.x / uGroundTileSpan + 0.5,
+            (-vForestWorldPos.z + vForestWorldPos.y * 0.92) / uGroundTileSpan + 0.5
+          ) * uGroundTileRepeat;
+          vec3 groundCol = texture2D(uGroundMap, gUv).rgb * uGroundTint * vGroundColor;
+
+          // Harmonize lower-trunk bark hue & value gently toward damp root-umber over the full skirt
+          float weatherT = smoothstep(0.02, 0.78, vGroundBlend);
+          float barkLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          vec3 weatheredBark = mix(diffuseColor.rgb, groundCol * 1.10, weatherT * 0.42);
+          diffuseColor.rgb = weatheredBark;
+
+          // Quantized world-space micro-clumps & multi-scale woodland waves lock cleanly to 3D geometry
+          vec3 gp = floor(vForestWorldPos * 12.0);
+          float microHash = fract(sin(dot(gp, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          float macroWave = sin(vForestWorldPos.x * 2.8 + vForestWorldPos.z * 2.4) * cos(vForestWorldPos.x * 1.9 - vForestWorldPos.z * 3.3) * 0.5 + 0.5;
+          float clumpWave = sin(vForestWorldPos.x * 8.6 + vForestWorldPos.y * 5.8) * cos(vForestWorldPos.z * 8.2 - vForestWorldPos.x * 4.8) * 0.5 + 0.5;
+          vec2 worldBayerCoord = floor(vForestWorldPos.xz * 14.0 + vForestWorldPos.y * 12.0);
+
+          float midBand = smoothstep(0.03, 0.28, vGroundBlend) * (1.0 - smoothstep(0.80, 0.99, vGroundBlend));
+          // Dark vertical bark crevices invite humus high up; proud wood ribs finger cleanly downward
+          float grooveSoil = (1.0 - smoothstep(0.014, 0.095, barkLum)) * 0.42 * midBand;
+          float ridgePush = smoothstep(0.055, 0.22, barkLum) * 0.34 * (1.0 - smoothstep(0.82, 0.98, vGroundBlend));
+          float organicThreshold =
+            macroWave * 0.40 +
+            clumpWave * 0.28 +
+            microHash * 0.16 +
+            bayer4x4(worldBayerCoord) * 0.16;
+
+          float effectiveMask = clamp(vGroundBlend + grooveSoil - ridgePush, 0.0, 1.0);
+          float useGround = smoothstep(organicThreshold - 0.22, organicThreshold + 0.22, effectiveMask);
+          // Smoothly converge to 100% exact ground color at the floor contact line (zero dark outline!)
+          useGround = max(useGround, smoothstep(0.86, 0.99, vGroundBlend));
+
+          diffuseColor.rgb = mix(diffuseColor.rgb, groundCol, useGround);
+        }`
+            : ''
         }`
       )
       .replace(

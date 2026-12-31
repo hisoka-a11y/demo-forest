@@ -259,28 +259,39 @@ export function buildTreeHollowScene({ canvas }) {
   });
   disposables.push(mossMat);
 
-  // Rear climbable bark wall: preserves authentic carved ancient-timber texture with gentle depth recession
+  // Rear climbable bark wall: authentic carved ancient timber with Method 1 (normal transfer) +
+  // Method 2 (world-space 4x4 Bayer soil-to-bark seam dithering) so bark & humus fuse seamlessly
   const alcoveBarkMat = createPixelForestMaterial({
     map: textures.alcoveBark,
-    color: '#a4b0a2',
+    color: '#b0b2ae',
     vertexColors: true,
     dappleStrength: 0.0,
     celSteps: 4.0,
     rimStrength: 0.0,
-    fogScale: 0.44
+    fogScale: 0.44,
+    groundBlend: true,
+    groundMap: textures.hollowHumus,
+    groundTint: '#c2b9a8',
+    groundTileSpan: 11.6,
+    groundTileRepeat: 3.2
   });
   disposables.push(alcoveBarkMat);
 
-  // Foreground framing roots: shares the exact same carved ancient-bark texture (preserving gnarly wood
-  // craft) while sitting ~20% deeper in shadow value so flanking roots frame the clearing with clear depth
+  // Foreground framing roots: shares the exact same carved ancient-bark texture & Bayer soil blend
+  // while sitting ~20% deeper in shadow value so flanking roots frame the clearing with clear depth
   const foregroundRootMat = createPixelForestMaterial({
     map: textures.alcoveBark,
-    color: '#848e84',
+    color: '#889298',
     vertexColors: true,
     dappleStrength: 0.0,
     celSteps: 4.0,
     rimStrength: 0.0,
-    fogScale: 0.14
+    fogScale: 0.14,
+    groundBlend: true,
+    groundMap: textures.hollowHumus,
+    groundTint: '#c2b9a8',
+    groundTileSpan: 11.6,
+    groundTileRepeat: 3.2
   });
   disposables.push(foregroundRootMat);
 
@@ -377,6 +388,48 @@ export function buildTreeHollowScene({ canvas }) {
   rightLowSpurMesh.castShadow = true;
   rightLowSpurMesh.receiveShadow = true;
   worldScene.add(rightLowSpurMesh);
+
+  // Two broad, low, asymmetric root toes rooted deep inside the rear trunk wall so they emerge
+  // tangentially (no detached top ends, no parallel stick lines) and cradle the sunlit clearing
+  const rearCenterRootToeGeo = createGnarledRootFlareGeometry({
+    points: [
+      [-0.58, 0.56, -1.94],
+      [-0.46, 0.14, -1.56],
+      [-0.24, sampleHollowFloorHeight(-0.24, -1.16) + 0.046, -1.16],
+      [-0.02, sampleHollowFloorHeight(-0.02, -0.82) - 0.09, -0.82]
+    ],
+    radii: [0.23, 0.195, 0.135, 0.048],
+    fluteScale: 0.12,
+    seed: 12.4,
+    lightBias: 0.60,
+    flattenY: 0.50,
+    groundBlendMode: 'creeping'
+  });
+  const rearRightRootToeGeo = createGnarledRootFlareGeometry({
+    points: [
+      [0.86, 0.48, -1.68],
+      [0.68, 0.11, -1.36],
+      [0.48, sampleHollowFloorHeight(0.48, -1.04) + 0.032, -1.04],
+      [0.32, sampleHollowFloorHeight(0.32, -0.78) - 0.09, -0.78]
+    ],
+    radii: [0.22, 0.175, 0.115, 0.042],
+    fluteScale: 0.11,
+    seed: 21.7,
+    lightBias: 0.54,
+    flattenY: 0.45,
+    groundBlendMode: 'creeping'
+  });
+  disposables.push(rearCenterRootToeGeo, rearRightRootToeGeo);
+
+  const rearCenterRootToeMesh = new THREE.Mesh(rearCenterRootToeGeo, alcoveBarkMat);
+  rearCenterRootToeMesh.castShadow = false;
+  rearCenterRootToeMesh.receiveShadow = true;
+  worldScene.add(rearCenterRootToeMesh);
+
+  const rearRightRootToeMesh = new THREE.Mesh(rearRightRootToeGeo, alcoveBarkMat);
+  rearRightRootToeMesh.castShadow = false;
+  rearRightRootToeMesh.receiveShadow = true;
+  worldScene.add(rearRightRootToeMesh);
 
   // Asymmetric foreground creeping root toes anchor both lower corners softly while letting center humus melt into void
   const foregroundRootGeo = createForegroundThresholdRootGeometry();
@@ -541,7 +594,9 @@ export function buildTreeHollowScene({ canvas }) {
     floorMat.color.set(m.floorTint);
     mossMat.color.set(m.mossTint);
     alcoveBarkMat.color.set(m.barkTint);
+    alcoveBarkMat.userData.groundTint?.set(m.floorTint);
     foregroundRootMat.color.set(m.rootTint);
+    foregroundRootMat.userData.groundTint?.set(m.floorTint);
     dryLeafMat.color.set(m.leafTint);
 
     forestUniforms.uFogLowColor.value.set(m.clearColor);
@@ -773,6 +828,8 @@ export function buildTreeHollowScene({ canvas }) {
     mossCushionMesh,
     floorMesh,
     backWallMesh,
+    rearCenterRootToeMesh,
+    rearRightRootToeMesh,
     leftHeroRootMesh,
     rightAlcoveRootMesh,
     rightLowSpurMesh
