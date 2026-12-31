@@ -49,11 +49,11 @@ export function sampleHollowFloorHeight(x, z) {
   const softClearing = -Math.exp(-((x - 0.14) * (x - 0.14) + (z - 0.14) * (z - 0.14)) * 0.32) * 0.07;
   const hummocks = (fbm2D(x * 0.78 + 4.3, z * 0.78 + 9.1, 3) - 0.5) * 0.24;
   const micro = (ridged2D(x * 1.85 + 11.2, z * 1.85 + 2.7, 2) - 0.5) * 0.07;
-  // Asymmetric foreground cradle berm grounds the lower frame border without blocking the clearing
-  const bermLeft = Math.exp(-(((x + 1.18) / 1.15) ** 2 + ((z - 2.36) / 0.52) ** 2)) * 0.20;
-  const bermRight = Math.exp(-(((x - 1.38) / 1.05) ** 2 + ((z - 2.48) / 0.50) ** 2)) * 0.15;
-  const bermSaddle = Math.exp(-(((x - 0.10) / 2.20) ** 2 + ((z - 2.44) / 0.46) ** 2)) * 0.06;
-  const frontDrop = smoothstep(2.80, 4.75, z) * -0.46;
+  // Asymmetric foreground cradle berms gently drop away into void without creating a flat horizontal lip
+  const bermLeft = Math.exp(-(((x + 1.24) / 1.15) ** 2 + ((z - 2.38) / 0.56) ** 2)) * 0.16;
+  const bermRight = Math.exp(-(((x - 1.42) / 1.05) ** 2 + ((z - 2.46) / 0.54) ** 2)) * 0.12;
+  const bermSaddle = Math.exp(-(((x - 0.08) / 2.20) ** 2 + ((z - 2.44) / 0.50) ** 2)) * 0.02;
+  const frontDrop = smoothstep(2.45, 4.55, z) * -0.48;
   return (
     HOLLOW_LAYOUT.floorY +
     gentleRise +
@@ -174,13 +174,15 @@ export function createHollowFloorGeometry() {
     const stageDist = Math.hypot(dx * 1.04, dz * 0.88);
 
     const edgeWarp = (fbm2D(x * 0.65 + 7.2, z * 0.65 + 3.8, 2) - 0.5) * 0.58;
+    const frontBreakup = (fbm2D(x * 1.15 + 3.7, z * 0.85 + 9.2, 3) - 0.5) * 0.72;
     const hotspotDist = Math.hypot((x - (pool.x - 0.08)) * 1.15, (z - (pool.z + 0.04)) * 1.05);
     const heroHotspot = Math.exp(-hotspotDist * hotspotDist * 0.85) * 0.21;
     const corePool = Math.exp(-stageDist * stageDist * 0.34) * 0.56;
     const bounceApron = Math.exp(-stageDist * stageDist * 0.11) * 0.22;
-    const frontThresholdRim =
-      Math.exp(-(((z - 2.10) / 0.30) ** 2)) * (1.0 - smoothstep(1.25, 2.15, Math.abs(x))) * 0.085;
-    const frontEdgeFade = 1.0 - smoothstep(1.88, 2.68, z + edgeWarp * 0.40);
+    // Long contoured twilight dissolution across the front humus skirt (z > 0.95): eliminates any
+    // straight horizontal "pancake slice" edge while keeping the walkable clearing (z <= 1.38) lush
+    const frontContour = z + frontBreakup + Math.abs(x) * 0.14;
+    const frontEdgeFade = Math.pow(1.0 - smoothstep(0.92, 2.48, frontContour), 1.45);
     const outerFade = (1.0 - smoothstep(1.94, 3.12, stageDist + edgeWarp * 0.78)) * frontEdgeFade;
 
     // Analytic moisture / contact AO darkening along moss cushion borders
@@ -189,7 +191,7 @@ export function createHollowFloorGeometry() {
 
     const shade = Math.max(
       0.0,
-      Math.min(1.0, (0.06 + heroHotspot + corePool + bounceApron + frontThresholdRim) * outerFade * dampAO)
+      Math.min(1.0, (0.05 + heroHotspot + corePool + bounceApron) * outerFade * dampAO)
     );
 
     // Subtle mossy-loam patina cools humus borders toward olive-loam to avoid red/green clash
@@ -258,7 +260,7 @@ export function createHollowMossMantleGeometry() {
       const heroHotspot = Math.exp(-hotspotDist * hotspotDist * 1.05) * 0.26;
       const corePool = Math.exp(-stageDist * stageDist * 0.52) * 0.52;
       const bounceApron = Math.exp(-stageDist * stageDist * 0.16) * 0.16;
-      const frontEdgeFade = 1.0 - smoothstep(1.58, 2.18, z + edgeWarp * 0.35);
+      const frontEdgeFade = Math.pow(1.0 - smoothstep(1.22, 2.04, z + edgeWarp * 0.44), 1.25);
       const outerFade = (1.0 - smoothstep(1.62, 2.58, stageDist + edgeWarp * 0.65)) * frontEdgeFade;
       const litPool = Math.max(0.0, Math.min(0.92, (0.04 + heroHotspot + corePool + bounceApron) * outerFade));
 
@@ -636,16 +638,16 @@ export function createForegroundThresholdRootGeometry() {
       uvs[uvPtr] = v * 0.12;
       uvs[uvPtr + 1] = u * 0.36;
 
-      // Subtle warm aged-timber crest along upper-inner spine; lower camera-facing belly fades to void
-      const topCrest = smoothstep(0.18, 0.82, radial.y);
-      const frontCutoff = 1.0 - smoothstep(0.42, 0.88, radial.z);
+      // Subtle warm aged-timber crest along upper-inner spine; lower camera-facing belly melts invisibly to void
+      const topCrest = smoothstep(0.24, 0.84, radial.y);
+      const frontCutoff = 1.0 - smoothstep(0.28, 0.78, radial.z);
       const ridgeMask = topCrest * frontCutoff;
-      const grainBoost = 0.80 + flute * 0.36;
-      const shade = Math.max(0.0, (0.02 + ridgeMask * 1.12 * grainBoost) * endFade);
+      const grainBoost = 0.80 + flute * 0.34;
+      const shade = Math.max(0.0, (0.01 + ridgeMask * 0.82 * grainBoost) * endFade);
 
-      colors[ptr] = shade * 1.10;
-      colors[ptr + 1] = shade * 0.95;
-      colors[ptr + 2] = shade * 0.78;
+      colors[ptr] = shade * 1.06;
+      colors[ptr + 1] = shade * 0.94;
+      colors[ptr + 2] = shade * 0.82;
 
       ptr += 3;
       uvPtr += 2;
@@ -653,6 +655,115 @@ export function createForegroundThresholdRootGeometry() {
   }
 
   // Outward winding: (b - a) x (c - a) = tangent x d(radial)/da = +radial
+  const stride = segsRadial + 1;
+  for (let iu = 0; iu < segsU; iu++) {
+    for (let iv = 0; iv < segsRadial; iv++) {
+      const a = iu * stride + iv;
+      const b = a + stride;
+      const c = a + 1;
+      const d = b + 1;
+      indices.push(a, b, d);
+      indices.push(a, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  weldTubularSeamNormals(geo, segsU, segsRadial);
+  return geo;
+}
+
+/**
+ * Slender, low-slung asymmetric front-right trailing root spur counterbalancing the left creeping
+ * root toe so the lower-right humus skirt dissolves organically into shadow without framing bloat.
+ */
+export function createForegroundRightRootGeometry() {
+  const segsU = 28;
+  const segsRadial = 14;
+
+  const vertCount = (segsU + 1) * (segsRadial + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const colors = new Float32Array(vertCount * 3);
+  const indices = [];
+
+  function sampleSpine(u, out) {
+    const inv = 1.0 - u;
+    const cx = inv * inv * 2.12 + 2.0 * inv * u * 1.38 + u * u * 0.56;
+    const cz = inv * inv * 1.56 + 2.0 * inv * u * 1.98 + u * u * 2.18;
+    const yOff = inv * inv * -0.14 + 2.0 * inv * u * 0.14 + u * u * -0.18;
+    const cy = sampleHollowFloorHeight(cx, cz) + yOff;
+    out.set(cx, cy, cz);
+    return out;
+  }
+
+  const center = new THREE.Vector3();
+  const prev = new THREE.Vector3();
+  const next = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  const upHint = new THREE.Vector3(0, 1, 0);
+  const binormal = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const radial = new THREE.Vector3();
+
+  let ptr = 0;
+  let uvPtr = 0;
+
+  for (let iu = 0; iu <= segsU; iu++) {
+    const u = iu / segsU;
+    sampleSpine(u, center);
+    sampleSpine(Math.max(0.0, u - 0.02), prev);
+    sampleSpine(Math.min(1.0, u + 0.02), next);
+
+    tangent.subVectors(next, prev).normalize();
+    binormal.crossVectors(tangent, upHint).normalize();
+    normal.crossVectors(binormal, tangent).normalize();
+
+    const baseRadius = THREE.MathUtils.lerp(0.145, 0.055, smoothstep(0.0, 1.0, u));
+    const endFade = smoothstep(0.04, 0.24, u) * (1.0 - smoothstep(0.68, 0.98, u));
+
+    for (let iv = 0; iv <= segsRadial; iv++) {
+      const v = iv / segsRadial;
+      const ang = -Math.PI * 0.5 + (iv === segsRadial ? 0 : v * Math.PI * 2);
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+
+      radial.set(
+        binormal.x * ca + normal.x * sa,
+        binormal.y * ca + normal.y * sa,
+        binormal.z * ca + normal.z * sa
+      ).normalize();
+
+      const flute = ridged2D(ca * 2.2 + sa * 2.2 + 5.3, u * 3.2 + 2.4, 2);
+      const barkRelief = (flute - 0.45) * 0.032;
+      const r = Math.max(0.025, baseRadius + barkRelief);
+
+      positions[ptr] = center.x + radial.x * r;
+      positions[ptr + 1] = center.y + radial.y * r;
+      positions[ptr + 2] = center.z + radial.z * r;
+
+      uvs[uvPtr] = v * 0.10;
+      uvs[uvPtr + 1] = u * 0.28;
+
+      const topCrest = smoothstep(0.24, 0.84, radial.y);
+      const frontCutoff = 1.0 - smoothstep(0.24, 0.74, radial.z);
+      const ridgeMask = topCrest * frontCutoff;
+      const grainBoost = 0.78 + flute * 0.34;
+      const shade = Math.max(0.0, (0.01 + ridgeMask * 0.66 * grainBoost) * endFade);
+
+      colors[ptr] = shade * 1.04;
+      colors[ptr + 1] = shade * 0.94;
+      colors[ptr + 2] = shade * 0.86;
+
+      ptr += 3;
+      uvPtr += 2;
+    }
+  }
+
   const stride = segsRadial + 1;
   for (let iu = 0; iu < segsU; iu++) {
     for (let iv = 0; iv < segsRadial; iv++) {

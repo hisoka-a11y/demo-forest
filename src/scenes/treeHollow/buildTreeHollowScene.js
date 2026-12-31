@@ -11,6 +11,7 @@ import {
   createAlcoveBackWallGeometry,
   createGnarledRootFlareGeometry,
   createForegroundThresholdRootGeometry,
+  createForegroundRightRootGeometry,
   createHalfTuckedDryLeafGeometry
 } from './hollowGeometry.js';
 import { createHollowSkylightBeam } from './skylightBeam.js';
@@ -377,13 +378,19 @@ export function buildTreeHollowScene({ canvas }) {
   rightLowSpurMesh.receiveShadow = true;
   worldScene.add(rightLowSpurMesh);
 
-  // Asymmetric foreground creeping root toe anchors the lower threshold border with a subtle wood-grain crest
+  // Asymmetric foreground creeping root toes anchor both lower corners softly while letting center humus melt into void
   const foregroundRootGeo = createForegroundThresholdRootGeometry();
-  disposables.push(foregroundRootGeo);
+  const foregroundRightRootGeo = createForegroundRightRootGeometry();
+  disposables.push(foregroundRootGeo, foregroundRightRootGeo);
   const foregroundRootMesh = new THREE.Mesh(foregroundRootGeo, foregroundRootMat);
   foregroundRootMesh.castShadow = false;
   foregroundRootMesh.receiveShadow = true;
   worldScene.add(foregroundRootMesh);
+
+  const foregroundRightRootMesh = new THREE.Mesh(foregroundRightRootGeo, foregroundRootMat);
+  foregroundRightRootMesh.castShadow = false;
+  foregroundRightRootMesh.receiveShadow = true;
+  worldScene.add(foregroundRightRootMesh);
 
   // Single half-tucked curled dry leaf at the right twilight moss border as a ~3cm micro-scale anchor
   const dryLeafGeo = createHalfTuckedDryLeafGeometry(0.42, 0.62);
